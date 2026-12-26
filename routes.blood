@@ -27,17 +27,19 @@ pub fn build_routes(nodes: [Node], streets: [Street], mut next: [u8], mut dist: 
             }
         }
     }
-    // Floyd and Warshall: allow one more node in the middle of a way each time round.
+    // Floyd and Warshall: allow one more node in the middle of a way each time round. A way back is as long as
+    // the way there, so one half of the table does for both.
     for k in 0..n {
-        for i in 0..n {
+        for i in 1..n {
             let first: u32 = dist[i * n + k].to_u32()
             if i == k || first == FAR.to_u32() { continue }
-            let leave: u8 = next[i * n + k]
-            for j in 0..n {
+            for j in 0..i {
                 let total: u32 = first + dist[k * n + j].to_u32()
                 if total < dist[i * n + j].to_u32() {
                     dist[i * n + j] = total.to_u16()
-                    next[i * n + j] = leave
+                    dist[j * n + i] = total.to_u16()
+                    next[i * n + j] = next[i * n + k]
+                    next[j * n + i] = next[j * n + k]
                 }
             }
         }
