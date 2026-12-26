@@ -1,0 +1,185 @@
+/// Who lives in the town: households, their homes, and the places each person goes to.
+namespace tinycity
+
+/// Household streams are numbered from here, far above those of single people.
+priv const HOUSEHOLDS: u32 = 0x8000_0000
+
+/// People who share a home. The grown-ups come first, so that a household cut short by the end of
+/// the array never leaves children on their own.
+@derive(Copy)
+priv struct Household {
+    adults: i32
+    children: i32
+    /// About how old the grown-ups are.
+    eldest: i32
+}
+
+priv fn some_household(mut rng: u32) -> Household {
+    let roll: i32 = random_between(mut rng, 0, 100)
+    if roll < 20 { return Household { adults: 1, children: 0, eldest: random_between(mut rng, 20, 65) } }
+    if roll < 27 { return Household { adults: random_between(mut rng, 2, 5), children: 0, eldest: random_between(mut rng, 20, 31) } }
+    if roll < 46 { return Household { adults: 2, children: 0, eldest: random_between(mut rng, 24, 65) } }
+    if roll < 70 { return Household { adults: 2, children: random_between(mut rng, 1, 4), eldest: random_between(mut rng, 30, 53) } }
+    if roll < 76 { return Household { adults: 1, children: random_between(mut rng, 1, 3), eldest: random_between(mut rng, 30, 53) } }
+    if roll < 90 { return Household { adults: 2, children: 0, eldest: random_between(mut rng, 67, 83) } }
+    Household { adults: 1, children: 0, eldest: random_between(mut rng, 67, 86) }
+}
+
+/// The buildings of `kind`.
+priv fn all_of(buildings: [Building], kind: i32) -> Vec<i32> {
+    let found: Vec<i32> = []
+    for i in 0..buildings.len() { if buildings[i].kind == kind { found.push(i.to_i32()) } }
+    found
+}
+
+/// The emptiest for its size of three homes, so that a small town spreads out and a big one fills its towers.
+priv fn free_home(mut rng: u32, buildings: [Building], homes: [i32]) -> i32 {
+    let best: i32 = 0
+    let least: i32 = std.i32.MAX
+    for _try in 0..3 {
+        let home: i32 = homes[random_between(mut rng, 0, homes.len().to_i32()).to_u64()]
+        let b: Building = buildings[home.to_u64()]
+        let crowd: i32 = b.inside * 1000 / std.num.max(b.w * b.h * b.height, 1)
+        if crowd < least {
+            least = crowd
+            best = home
+        }
+    }
+    best
+}
+
+priv fn between_doors(a: Building, b: Building) -> i32 { (a.door_x - b.door_x).abs() + (a.door_y - b.door_y).abs() }
+
+/// One of the nearest of `places` to `home`, or -1 when there is none. Tastes differ, so a place
+/// can seem up to twice as far as it is.
+priv fn favourite(mut rng: u32, buildings: [Building], places: [i32], home: Building) -> i32 {
+    let best: i32 = -1
+    let least: i32 = std.i32.MAX
+    for place in places {
+        let far: i32 = between_doors(home, buildings[place.to_u64()]) / 64 * random_between(mut rng, 64, 128)
+        if far < least {
+            least = far
+            best = place
+        }
+    }
+    best
+}
+
+/// A workplace anywhere in town, or -1: the nearer of two for its height, as tall ones have more jobs.
+priv fn some_job(mut rng: u32, buildings: [Building], jobs: [i32], home: Building) -> i32 {
+    if jobs.is_empty() { return -1 }
+    let one: i32 = jobs[random_between(mut rng, 0, jobs.len().to_i32()).to_u64()]
+    let two: i32 = jobs[random_between(mut rng, 0, jobs.len().to_i32()).to_u64()]
+    let a: Building = buildings[one.to_u64()]
+    let b: Building = buildings[two.to_u64()]
+    if between_doors(home, a) / (a.height + 3) <= between_doors(home, b) / (b.height + 3) { one } else { two }
+}
+
+/// When a shift starts and ends, in ticks after midnight. One that ends before it starts goes on into the next day.
+priv fn some_shift(mut rng: u32, nights: bool) -> (i32, i32) {
+    let roll: i32 = random_between(mut rng, 0, if nights { 100 } else { 92 })
+    let quarter: i32 = 15 * TICKS_PER_MINUTE
+    let long: i32 = 32 * quarter
+    let start: i32 = quarter * if roll < 72 {
+        long += random_between(mut rng, 0, 5) * quarter
+        // Two dice: most start near half past eight.
+        28 + random_between(mut rng, 0, 6) + random_between(mut rng, 0, 7)
+    } else if roll < 82 {
+        random_between(mut rng, 20, 27)
+    } else if roll < 90 {
+        random_between(mut rng, 52, 61)
+    } else {
+        random_between(mut rng, 84, 93)
+    }
+    (start, (start + long) % TICKS_PER_DAY)
+}
+
+/// Fills the town with people, at tick 0. Each is made from a random stream of their own, and each
+/// household from another. Everybody is at home but those who work that night.
+pub fn populate(seed: u32, mut buildings: [Building], mut people: [Person]) {
+    if buildings.is_empty() { return }
+    let homes: Vec<i32> = all_of(buildings, KIND_HOME)
+    if homes.is_empty() { homes.push(0) }
+    let jobs: Vec<i32> = all_of(buildings, KIND_WORK)
+    let schools: Vec<i32> = all_of(buildings, KIND_SCHOOL)
+    let shops: Vec<i32> = all_of(buildings, KIND_SHOP)
+    let cafes: Vec<i32> = all_of(buildings, KIND_CAFE)
+    let parks: Vec<i32> = all_of(buildings, KIND_PARK)
+    let i: u64 = 0
+    let number: u32 = 0
+    while i < people.len() {
+        let ours: u32 = seed_stream(seed, HOUSEHOLDS + number)
+        number += 1
+        let family: Household = some_household(mut ours)
+        let home: i32 = free_home(mut ours, buildings, homes)
+        let door: Building = buildings[home.to_u64()]
+        let shop: i32 = favourite(mut ours, buildings, shops, door)
+        let park: i32 = favourite(mut ours, buildings, parks, door)
+        let school: i32 = favourite(mut ours, buildings, schools, door)
+        let supplies: i32 = random_between(mut ours, 350, 1000)
+        for member in 0..family.adults + family.children {
+            if i == people.len() { break }
+            let rng: u32 = seed_stream(seed, i.to_u32() + 1)
+            let child: bool = member >= family.adults
+            let age: i32 = if child {
+                random_between(mut rng, 5, std.num.min(family.eldest - 21, 18))
+            } else {
+                std.num.clamp(family.eldest + random_between(mut rng, -3, 4), 19, 85)
+            }
+            let p: Person = Person {
+                x: door.door_x, y: door.door_y, place: home, home, shop, park, age, supplies
+                cafe: favourite(mut rng, buildings, cafes, door)
+                speed: if age < 12 || age > 70 { random_between(mut rng, 24, 34) } else { random_between(mut rng, 30, 46) }
+                food: random_between(mut rng, 550, 850)
+                energy: random_between(mut rng, 250, 500)
+                joy: random_between(mut rng, 450, 900)
+            }
+            if child {
+                p.work = school
+                p.starts = 510 * TICKS_PER_MINUTE
+                p.ends = if age < 12 { 900 } else { 960 } * TICKS_PER_MINUTE
+            } else if age < 66 && random_between(mut rng, 0, 100) < 93 {
+                // Somebody grown-up is always at home at night with the children.
+                let (starts, ends) = some_shift(mut rng, family.children == 0 || member > 0)
+                p.work = some_job(mut rng, buildings, jobs, door)
+                p.starts = starts
+                p.ends = ends
+                if p.work >= 0 && ends < starts && works_on(p, -1) {
+                    let job: Building = buildings[p.work.to_u64()]
+                    p.x = job.door_x
+                    p.y = job.door_y
+                    p.place = p.work
+                    p.doing = DO_WORK
+                    p.until = ends
+                }
+            }
+            p.rng = rng
+            buildings[p.place.to_u64()].inside += 1
+            people[i] = p
+            i += 1
+        }
+    }
+    for i in 0..people.len() { make_friend(mut people, i, buildings) }
+}
+
+/// Gives person `i` the best match of a few strangers: near in age, then near in the town.
+priv fn make_friend(mut people: [Person], i: u64, buildings: [Building]) {
+    let rng: u32 = people[i].rng
+    let best: i32 = -1
+    let least: i32 = std.i32.MAX
+    for _try in 0..24 {
+        let other: i32 = random_between(mut rng, 0, people.len().to_i32())
+        let o: u64 = other.to_u64()
+        if people[o].home == people[i].home { continue }
+        let years: i32 = (people[o].age - people[i].age).abs()
+        let apart: i32 = if (people[o].age < 18) == (people[i].age < 18) { 0 } else { 1000 }
+        let far: i32 = between_doors(buildings[people[o].home.to_u64()], buildings[people[i].home.to_u64()]) / UNIT
+        let score: i32 = years * 4 + far + apart
+        if score < least {
+            least = score
+            best = other
+        }
+    }
+    people[i].friend = best
+    people[i].rng = rng
+}

@@ -1,60 +1,30 @@
-/// Who lives in the town, and how they spend their days.
+/// The town's people through one tick of their lives, and the number that says two towns are the same.
 namespace tinycity
 
-/// A random building of `kind`, or the first there is when many tries find none, or -1.
-priv fn pick(mut rng: u32, buildings: [Building], kind: i32) -> i32 {
-    for _try in 0..64 {
-        let i: i32 = random_between(mut rng, 0, buildings.len().to_i32())
-        if buildings[i.to_u64()].kind == kind { return i }
-    }
-    for i in 0..buildings.len() { if buildings[i].kind == kind { return i.to_i32() } }
-    -1
-}
-
-/// Fills the town with people, at home at tick 0. Each is made from a random stream of their own.
-pub fn populate(seed: u32, mut buildings: [Building], mut people: [Person]) {
-    let count: i32 = people.len().to_i32()
-    for i in 0..people.len() {
-        let rng: u32 = seed_stream(seed, i.to_u32() + 1)
-        let home: i32 = pick(mut rng, buildings, KIND_HOME)
-        let work: i32 = pick(mut rng, buildings, KIND_WORK)
-        let door: Building = buildings[home.to_u64()]
-        buildings[home.to_u64()].inside += 1
-        let starts: i32 = random_between(mut rng, 405, 570) * TICKS_PER_MINUTE
-        people[i] = Person {
-            x: door.door_x, y: door.door_y, place: home, home, work
-            shop: pick(mut rng, buildings, KIND_SHOP)
-            cafe: pick(mut rng, buildings, KIND_CAFE)
-            park: pick(mut rng, buildings, KIND_PARK)
-            friend: random_between(mut rng, 0, count)
-            age: random_between(mut rng, 18, 80)
-            speed: random_between(mut rng, 26, 44)
-            starts
-            ends: starts + random_between(mut rng, 450, 570) * TICKS_PER_MINUTE
-            until: starts
-            rng
-        }
-    }
-}
+/// Everyone's needs change once in this many ticks. A few people are due every tick, so no tick is slow.
+pub const TICKS_PER_CHANGE: i32 = 60
 
 /// Moves everyone on by one tick. Returns how many are out walking.
 pub fn step(mut people: [Person], nodes: [Node], mut streets: [Street], mut buildings: [Building], next: [u8], dist: [u16], tick: i32) -> u32 {
+    let due: u64 = (tick % TICKS_PER_CHANGE).to_u64()
+    while due < people.len() {
+        change_needs(mut people, due, tick)
+        due += TICKS_PER_CHANGE.to_u64()
+    }
     let walking: u32 = 0
-    for p in mut people {
-        if p.walking == 1 {
+    for i in 0..people.len() {
+        if people[i].walking == 1 {
             walking += 1
-            let _ = walk(mut p, p.speed, nodes, mut streets, mut buildings, next, dist)
-        } else if tick >= p.until {
-            let today: i32 = tick / TICKS_PER_DAY * TICKS_PER_DAY
-            if p.place == p.home {
-                p.doing = DO_WORK
-                p.until = today + p.ends
-                set_out(mut p, p.work, nodes, mut streets, mut buildings, dist)
-            } else {
-                p.doing = DO_REST
-                p.until = today + TICKS_PER_DAY + p.starts
-                set_out(mut p, p.home, nodes, mut streets, mut buildings, dist)
+            let x: i32 = people[i].x
+            let y: i32 = people[i].y
+            let pace: i32 = crowded_pace(people[i].speed, streets[people[i].street.to_u64()])
+            if walk(mut people[i], pace, nodes, mut streets, mut buildings, next, dist) {
+                arrive(mut people, i, streets, buildings, dist, nodes.len(), tick)
+            } else if people[i].x == x && people[i].y == y {
+                wait(mut people[i], tick)
             }
+        } else if tick >= people[i].until {
+            decide(mut people, i, nodes, mut streets, mut buildings, dist, tick)
         }
     }
     walking
