@@ -8,31 +8,55 @@ fn on_their_street(t: Town, p: Person) -> bool {
     p.x >= a.x && p.x <= b.x && p.y >= a.y && p.y <= b.y
 }
 
-test "walkers stay on the streets, never jump, and arrive at the door" {
+/// A building far down the list from person `i`, and of another kind for the next.
+fn somewhere(t: Town, i: u64) -> i32 { (i * 37 % t.buildings.len()).to_i32() }
+
+test "walkers stay on the streets, never jump, and arrive at the door by the way that was promised" {
     let t: Town = Town.new(42, 80)
     let bad: u64 = 0
     let arrived: u64 = 0
     for i in 0..t.people.len() {
         let p: Person = t.people[i].clone()
-        set_out(mut p, p.work, t.nodes, mut t.streets, mut t.buildings, t.dist)
+        let to: i32 = somewhere(t, i)
+        let left: i32 = way_length(t.buildings[p.place.to_u64()], t.buildings[to.to_u64()], t.streets, t.dist, t.nodes.len())
+        set_out(mut p, to, t.nodes, mut t.streets, mut t.buildings, t.dist)
         for _tick in 0..5000 {
             let x: i32 = p.x
             let y: i32 = p.y
             let done: bool = walk(mut p, 200, t.nodes, mut t.streets, mut t.buildings, t.next, t.dist)
             if (p.x - x).abs() + (p.y - y).abs() > 200 || !on_their_street(t, p) { bad += 1 }
+            left -= 200
             if done { break }
         }
-        let b: Building = t.buildings[p.work.to_u64()]
+        // They arrive in the very tick that uses up the length of the way.
+        if left > 0 || left <= -200 { bad += 1 }
+        let b: Building = t.buildings[to.to_u64()]
         if p.walking == 0 && p.x == b.door_x && p.y == b.door_y { arrived += 1 }
     }
     assert bad == 0
     assert arrived == t.people.len()
 }
 
+test "a crowd slows a street, a narrow bridge more, and never to a stop" {
+    let street: Street = Street { length: 10 * UNIT, load: 1 }
+    assert crowded_pace(36, street) == 36
+    let before: i32 = 36
+    for load in [5i32, 20, 100, 5000] {
+        let full: Street = Street { load, ..street }
+        let pace: i32 = crowded_pace(36, full)
+        assert pace < before
+        assert pace >= 12
+        assert crowded_pace(36, Street { bridge: 1, ..full }) <= pace
+        assert crowded_pace(36, Street { length: 20 * UNIT, ..full }) >= pace
+        before = pace
+    }
+    assert crowded_pace(36, Street { bridge: 1, load: 20, ..street }) < crowded_pace(36, Street { load: 20, ..street })
+}
+
 test "someone whose way is cut waits at a crossing, and goes on when it opens" {
     let t: Town = Town.new(42, 1)
     let p: Person = t.people[0].clone()
-    set_out(mut p, p.work, t.nodes, mut t.streets, mut t.buildings, t.dist)
+    set_out(mut p, somewhere(t, 9), t.nodes, mut t.streets, mut t.buildings, t.dist)
     for s in mut t.streets { s.open = 0 }
     build_routes(t.nodes, t.streets, mut t.next, mut t.dist)
     for _tick in 0..3000 { let _ = walk(mut p, 200, t.nodes, mut t.streets, mut t.buildings, t.next, t.dist) }

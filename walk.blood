@@ -1,7 +1,8 @@
 /// Getting from one door to another along the streets, looking up the way at every crossing.
 namespace tinycity
 
-priv const UNREACHABLE: i32 = 1_000_000_000
+/// Farther than any walk: there is no way there now.
+pub const UNREACHABLE: i32 = 1_000_000_000
 
 /// How far it is, in units, from standing at `node` to the door of `to`, going in by end `end`.
 priv fn way_in(node: i32, end: i32, to: Building, streets: [Street], dist: [u16], nodes: u64) -> i32 {
@@ -17,6 +18,24 @@ priv fn best_end(node: i32, to: Building, streets: [Street], dist: [u16], nodes:
     let by_a: i32 = way_in(node, street.a, to, streets, dist, nodes)
     let by_b: i32 = way_in(node, street.b, to, streets, dist, nodes)
     if by_a <= by_b { (street.a, by_a) } else { (street.b, by_b) }
+}
+
+/// How far it is, in units, from the door of `from` to the door of `to`: `UNREACHABLE` or more when there is no way.
+pub fn way_length(from: Building, to: Building, streets: [Street], dist: [u16], nodes: u64) -> i32 {
+    if from.street == to.street { return (from.along - to.along).abs() }
+    let street: Street = streets[from.street.to_u64()]
+    let by_a: i32 = best_end(street.a, to, streets, dist, nodes).1 + from.along
+    let by_b: i32 = best_end(street.b, to, streets, dist, nodes).1 + street.length - from.along
+    std.num.min(by_a, by_b)
+}
+
+/// How far someone who walks `speed` units a tick gets in one on `street`, which they are on themselves.
+/// Everyone else there takes up room, so a full street is slow; but it always moves, at a third of the speed or more.
+/// A bridge is narrow, so there each person is as much in the way as three.
+pub fn crowded_pace(speed: i32, street: Street) -> i32 {
+    let tiles: i32 = street.length / UNIT
+    let others: i32 = (street.load - 1) * if street.bridge == 1 { 3 } else { 1 }
+    speed * (tiles * 3 + others) / ((tiles + others) * 3)
 }
 
 /// Sends `p`, who is inside the building at `p.place`, on the way to `to`.
