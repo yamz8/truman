@@ -132,6 +132,7 @@ export class City {
     const { at } = this
     this.e.tc_build_road(at.tiles, MAP.w * MAP.h, at.nodes, MAX.nodes, at.streets, MAX.streets, at.buildings, this.buildingCount, at.people, this.count, at.counts, 1, x0, y0, x1, y1, at.answer, 1)
     const outcome = this.#done("road", x0, y0, x1, y1)
+    if (outcome.reason !== REASON.possible) return outcome
     ;[this.nodeCount, this.streetCount] = new Uint32Array(this.e.memory.buffer, at.counts, 2)
     this.findRoutes()
     return outcome

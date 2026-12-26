@@ -1,0 +1,437 @@
+namespace tinycity
+
+priv const PICTURE: str = ".#=~op"
+
+/// A small town drawn by hand: # is a street, = a bridge, ~ water, o a lot, p a park and . grass.
+fn drawn(rows: [str]) -> Town {
+    let t: Town = Town {
+        tiles: Vec.filled((MAP_W * MAP_H).to_u64(), TILE_GRASS)
+        nodes: Vec.filled(MAX_NODES, Node {})
+        streets: Vec.filled(MAX_STREETS, Street {})
+        buildings: []
+        people: []
+        next: []
+        dist: []
+    }
+    for y in 0..rows.len() {
+        for x in 0..rows[y].len() {
+            for tile in 0..PICTURE.len() { if PICTURE.byte(tile) == rows[y].byte(x) { t.tiles[tile_at(x.to_i32(), y.to_i32())] = tile.to_u8() } }
+        }
+    }
+    let counts: Counts = Counts {}
+    assert find_streets(t.tiles, mut t.nodes, mut t.streets, mut counts)
+    t.nodes.truncate(counts.nodes.to_u64())
+    t.streets.truncate(counts.streets.to_u64())
+    find_ways(mut t)
+    t
+}
+
+/// The first `wide` tiles of row `y`, as `drawn` takes them.
+fn row(t: Town, y: i32, wide: i32) -> str {
+    let s: str = ""
+    for x in 0..wide {
+        let tile: u64 = t.tiles[tile_at(x, y)].to_u64()
+        s.push(PICTURE[tile..tile + 1])
+    }
+    s
+}
+
+fn find_ways(mut t: Town) {
+    let n: u64 = t.nodes.len()
+    t.next = Vec.filled(n * n, NO_WAY)
+    t.dist = Vec.filled(n * n, FAR)
+    build_routes(t.nodes, t.streets, mut t.next, mut t.dist)
+}
+
+/// Builds a road as the page does: in whole arrays, with who knows what beyond the part in use, and finding the ways after it.
+fn lay(mut t: Town, x0: i32, y0: i32, x1: i32, y1: i32) -> Outcome {
+    let counts: Counts = Counts { nodes: t.nodes.len().to_u32(), streets: t.streets.len().to_u32(), buildings: t.buildings.len().to_u32() }
+    while t.nodes.len() < MAX_NODES { t.nodes.push(Node { x: 5, y: 5, links: [7, 7, 7, 7] }) }
+    while t.streets.len() < MAX_STREETS { t.streets.push(Street { a: 1, b: 2, length: 3, open: 0, bridge: 1, load: 9 }) }
+    let outcome: Outcome = build_road(mut t.tiles, mut t.nodes, mut t.streets, mut t.buildings, mut t.people, mut counts, x0, y0, x1, y1)
+    t.nodes.truncate(counts.nodes.to_u64())
+    t.streets.truncate(counts.streets.to_u64())
+    if outcome.reason == POSSIBLE { find_ways(mut t) }
+    outcome
+}
+
+/// Adds a home on tile `x`, `y` with its door on the street tile `door_x`, `door_y`, and someone who lives there. Returns its number.
+fn move_in(mut t: Town, x: i32, y: i32, door_x: i32, door_y: i32) -> i32 {
+    let home: i32 = t.buildings.len().to_i32()
+    let .Some((street, along)) = street_at(t.nodes, t.streets, door_x, door_y) else { return -1 }
+    t.tiles[tile_at(x, y)] = TILE_LOT
+    t.buildings.push(Building { x, y, w: 1, h: 1, street, along, door_x: tile_middle(door_x), door_y: tile_middle(door_y), inside: 1 })
+    t.people.push(Person { x: tile_middle(door_x), y: tile_middle(door_y), place: home, home, until: TICKS_PER_DAY })
+    home
+}
+
+/// Sends person `who` out to building `to`.
+fn send(mut t: Town, who: u64, to: i32) { set_out(mut t.people[who], to, t.nodes, mut t.streets, mut t.buildings, t.dist) }
+
+/// Has person `who` walk on for `ticks` ticks, a tile in each. Returns after how many they were at the door, or -1.
+fn stroll(mut t: Town, who: u64, ticks: i32) -> i32 {
+    for tick in 1..ticks + 1 {
+        if walk(mut t.people[who], UNIT, t.nodes, mut t.streets, mut t.buildings, t.next, t.dist) { return tick }
+    }
+    -1
+}
+
+/// What is wrong with the streets, and with what stands and walks on them. Nothing, one hopes.
+fn fault(t: Town) -> str {
+    let taken: Vec<bool> = Vec.filled(t.tiles.len(), false)
+    for i in 0..t.nodes.len() {
+        let n: Node = t.nodes[i]
+        let at: u64 = tile_at(n.x / UNIT, n.y / UNIT)
+        if n.x != tile_middle(n.x / UNIT) || n.y != tile_middle(n.y / UNIT) || t.tiles[at] != TILE_STREET { return "a crossing is not in the middle of a street tile" }
+        if taken[at] { return "two crossings share a tile" }
+        taken[at] = true
+        for d: u64 in 0..4 {
+            if n.links[d] < 0 { continue }
+            if n.links[d] >= t.streets.len().to_i32() { return "a crossing leads to a street that is not there" }
+            let s: Street = t.streets[n.links[d].to_u64()]
+            if i.to_i32() != if d == EAST || d == SOUTH { s.a } else { s.b } { return "a crossing leads to a street that does not start there" }
+        }
+    }
+    let tiles_long: i32 = 0
+    for i in 0..t.streets.len() {
+        let s: Street = t.streets[i]
+        let a: Node = t.nodes[s.a.to_u64()]
+        let b: Node = t.nodes[s.b.to_u64()]
+        let level: bool = a.y == b.y && b.x > a.x
+        if !level && !(a.x == b.x && b.y > a.y) { return "a street does not run east or south" }
+        if s.length != (b.x - a.x) + (b.y - a.y) { return "a street has the wrong length" }
+        let leave: u64 = if level { EAST } else { SOUTH }
+        if a.links[leave] != i.to_i32() || b.links[(leave + 2) % 4] != i.to_i32() { return "a street is not linked at its ends" }
+        for step in 1..s.length / UNIT {
+            let at: u64 = tile_at(a.x / UNIT + if level { step } else { 0 }, a.y / UNIT + if level { 0 } else { step })
+            if taken[at] { return "two streets share a tile" }
+            taken[at] = true
+            if t.tiles[at] != if s.bridge == 1 { TILE_BRIDGE } else { TILE_STREET } { return "a street runs over the wrong tiles" }
+        }
+        tiles_long += s.length / UNIT
+    }
+    // Every two street tiles side by side are a piece of a street, or two streets touch without being joined.
+    for y in 0..MAP_H {
+        for x in 0..MAP_W {
+            if !is_street(t.tiles[tile_at(x, y)]) { continue }
+            if !taken[tile_at(x, y)] { return "a street tile is on no street" }
+            if x + 1 < MAP_W && is_street(t.tiles[tile_at(x + 1, y)]) { tiles_long -= 1 }
+            if y + 1 < MAP_H && is_street(t.tiles[tile_at(x, y + 1)]) { tiles_long -= 1 }
+        }
+    }
+    if tiles_long != 0 { return "two streets touch without being joined" }
+    for b in t.buildings {
+        if b.kind == KIND_GONE { continue }
+        let s: Street = t.streets[b.street.to_u64()]
+        if s.bridge == 1 || b.along < 0 || b.along > s.length || !is_up(t, s, b.along, b.door_x, b.door_y) { return "a door is not on its street" }
+    }
+    for p in t.people {
+        if p.walking == 0 { continue }
+        let s: Street = t.streets[p.street.to_u64()]
+        if p.along < 0 || p.along > s.length || !is_up(t, s, p.along, p.x, p.y) { return "somebody is not on their street" }
+        if p.ahead < 0 && t.buildings[p.place.to_u64()].street != p.street { return "somebody looks for a door on the wrong street" }
+        if p.ahead >= 0 && p.ahead != s.a && p.ahead != s.b { return "somebody heads for a crossing that is not on their street" }
+    }
+    if counts_agree(t) { "" } else { "the counts are wrong" }
+}
+
+/// Whether `x`, `y` is the place `along` units up a street.
+fn is_up(t: Town, s: Street, along: i32, x: i32, y: i32) -> bool {
+    let a: Node = t.nodes[s.a.to_u64()]
+    if a.y == t.nodes[s.b.to_u64()].y { x == a.x + along && y == a.y } else { x == a.x && y == a.y + along }
+}
+
+/// How far `p` has to go: to where they are walking, or home from where they are. `UNREACHABLE` when there is no way.
+fn way_left(t: Town, p: Person) -> i32 {
+    let place: Building = t.buildings[p.place.to_u64()]
+    let s: Street = t.streets[p.street.to_u64()]
+    let far: i32 = if p.walking == 0 {
+        way_length(place, t.buildings[p.home.to_u64()], t.streets, t.dist, t.nodes.len())
+    } else if p.ahead < 0 {
+        (place.along - p.along).abs()
+    } else {
+        best_end(p.ahead, place, t.streets, t.dist, t.nodes.len()).1 + if p.ahead == s.a { p.along } else { s.length - p.along }
+    }
+    std.num.min(far, UNREACHABLE)
+}
+
+/// What a new road did that it may not do, given the town `was` before it: moving people or buildings, or making a way longer.
+fn harm(was: Town, t: Town) -> str {
+    for i in 0..was.tiles.len() {
+        let paves: bool = was.tiles[i] == TILE_GRASS && t.tiles[i] == TILE_STREET || was.tiles[i] == TILE_WATER && t.tiles[i] == TILE_BRIDGE
+        if t.tiles[i] != was.tiles[i] && !paves { return "the road runs over something" }
+    }
+    for i in 0..was.buildings.len() {
+        let old: Building = was.buildings[i]
+        let now: Building = Building { street: old.street, along: old.along, ..t.buildings[i] }
+        if now != old { return "a building was changed" }
+    }
+    for i in 0..was.people.len() {
+        let old: Person = was.people[i].clone()
+        let p: Person = t.people[i].clone()
+        // Nobody gets through a closed street, so once it is split the way to a door on it may be longer.
+        let street: i32 = if p.walking == 1 { p.street } else { t.buildings[p.place.to_u64()].street }
+        let to: i32 = t.buildings[if p.walking == 1 { p.place } else { p.home }.to_u64()].street
+        let open: bool = t.streets[street.to_u64()].open == 1 && t.streets[to.to_u64()].open == 1
+        if open && way_left(t, p) > way_left(was, old) { return "somebody has farther to go" }
+        p.street = old.street
+        p.along = old.along
+        p.ahead = old.ahead
+        if p != old { return "somebody was moved" }
+    }
+    let n: u64 = was.nodes.len()
+    let m: u64 = t.nodes.len()
+    for from in 0..n { for to in 0..n { if t.dist[from * m + to] > was.dist[from * n + to] { return "a way got longer" } } }
+    ""
+}
+
+/// The ends of a road to try: from any street tile, to the next street that way or not as far.
+fn some_road(t: Town, mut rng: u32) -> (Point, Point) {
+    let from: Point = Point { x: 0, y: 0 }
+    while t.tiles[tile_at(from.x, from.y)] != TILE_STREET { from = Point { x: random_between(mut rng, 0, MAP_W), y: random_between(mut rng, 0, MAP_H) } }
+    let way: Point = beside(Point { x: 0, y: 0 })[random_between(mut rng, 0, 4).to_u64()]
+    let most: i32 = if chance(mut rng, 70) { 50 } else { random_between(mut rng, 1, 15) }
+    let to: Point = from
+    for _step in 0..most {
+        if !on_map(to.x + way.x, to.y + way.y) { break }
+        to = Point { x: to.x + way.x, y: to.y + way.y }
+        if is_street(t.tiles[tile_at(to.x, to.y)]) { break }
+    }
+    if chance(mut rng, 50) { (from, to) } else { (to, from) }
+}
+
+/// Clears away whatever stands between two tiles, as there is hardly room for a road in a new town.
+fn make_room(mut t: Town, from: Point, to: Point, tick: i32) {
+    for i in 0..t.buildings.len() {
+        let b: Building = t.buildings[i]
+        let in_x: bool = std.num.max(from.x, to.x) >= b.x && std.num.min(from.x, to.x) < b.x + b.w
+        let in_y: bool = std.num.max(from.y, to.y) >= b.y && std.num.min(from.y, to.y) < b.y + b.h
+        if in_x && in_y { let _ = clear(mut t.tiles, t.nodes, mut t.streets, mut t.buildings, mut t.people, t.dist, i, tick) }
+    }
+}
+
+/// Whether the road can still be planned when the town has room for no more than so many new crossings and streets.
+fn has_room(t: Town, nodes: u64, streets: u64, from: Point, to: Point) -> bool {
+    let more_nodes: Vec<Node> = t.nodes.clone()
+    while more_nodes.len() + nodes < MAX_NODES { more_nodes.push(Node { x: -1, y: -1 }) }
+    let more_streets: Vec<Street> = t.streets.clone()
+    while more_streets.len() + streets < MAX_STREETS { more_streets.push(Street {}) }
+    plan_road(t.tiles, more_nodes, more_streets, from.x, from.y, to.x, to.y) == POSSIBLE
+}
+
+test "any road that can be built leaves everyone where they are, every way as short, and the streets in order" (seed: u64) {
+    let built: u64 = 0
+    for n: u32 in 0..2 {
+        let t: Town = Town.new(seed.to_u32() * 4001 + n * 17 + 3, 150)
+        let rng: u32 = seed.to_u32() * 77 + n + 1
+        // In every other town streets close as well.
+        let closing: bool = n % 2 == 1
+        let tick: i32 = 4500
+        let _ = t.run(0, tick)
+        for _try in 0..50 {
+            if closing && chance(mut rng, 20) {
+                let which: i32 = random_between(mut rng, 0, t.streets.len().to_i32())
+                set_open(mut t.streets, which.to_u64(), chance(mut rng, 25))
+                find_ways(mut t)
+            }
+            let _ = t.run(tick, tick + 20)
+            tick += 20
+            let (from, to) = some_road(t, mut rng)
+            if chance(mut rng, 80) { make_room(mut t, from, to, tick) }
+            let was: Town = t.clone()
+            let plan: i32 = plan_road(t.tiles, t.nodes, t.streets, from.x, from.y, to.x, to.y)
+            let outcome: Outcome = lay(mut t, from.x, from.y, to.x, to.y)
+            assert outcome.reason == plan
+            if plan != POSSIBLE {
+                assert outcome.number == -1
+                assert t.tiles == was.tiles && t.nodes == was.nodes && t.streets == was.streets && t.people == was.people
+                continue
+            }
+            built += 1
+            assert fault(t) == ""
+            assert harm(was, t) == ""
+            // The road's own streets come last, and together are as long as it.
+            let long: i32 = 0
+            for s in t.streets[outcome.number.to_u64()..t.streets.len()] {
+                long += s.length / UNIT
+                assert s.open == 1 && s.load == 0
+            }
+            assert long == (to.x - from.x).abs() + (to.y - from.y).abs()
+            let nodes: u64 = t.nodes.len() - was.nodes.len()
+            let streets: u64 = t.streets.len() - was.streets.len()
+            assert has_room(was, nodes, streets, from, to)
+            assert nodes == 0 || !has_room(was, nodes - 1, streets, from, to)
+            assert !has_room(was, nodes, streets - 1, from, to)
+        }
+        for _hour in 0..24 {
+            let _ = t.run(tick, tick + 600)
+            tick += 600
+            assert fault(t) == ""
+        }
+        if closing { continue }
+        for d in t.dist { assert d != FAR }
+        for p in t.people { assert p.food > 0 }
+    }
+    assert built >= 10
+}
+
+test "a road is refused for what is in its way" {
+    let t: Town = drawn([
+        "...................."
+        ".########.....~~~..."
+        ".#......#.....~~~..."
+        ".#..oo..#.####===##."
+        ".#......#.....~~~..."
+        ".#......#.....~~~..."
+        ".#..pp..#.....~~~..."
+        ".#......#.....~~~..."
+    ])
+    let cases: Vec<(i32, i32, i32, i32, i32)> = [
+        // Between two streets, over grass and over water, and to a dead end on either side of one.
+        (1, 4, 8, 4, POSSIBLE)
+        (8, 3, 10, 3, POSSIBLE)
+        (8, 5, 5, 5, POSSIBLE)
+        (8, 5, 19, 5, POSSIBLE)
+        (8, 5, 17, 5, POSSIBLE)
+        (1, 4, 0, 4, POSSIBLE)
+        // Into a lot and through one, through a park, over a street, along one, and right beside one.
+        (1, 3, 4, 3, TAKEN)
+        (1, 3, 8, 3, TAKEN)
+        (1, 6, 8, 6, TAKEN)
+        (1, 5, 12, 5, TAKEN)
+        (1, 3, 1, 5, TAKEN)
+        (1, 3, 1, 4, TAKEN)
+        (1, 2, 8, 2, TAKEN)
+        // Beside a bridge, and to just before a street, which would look joined and not be.
+        (8, 4, 18, 4, TAKEN)
+        (8, 3, 9, 3, TAKEN)
+        // Slanting, going nowhere, from no street, and ending in the water or on a bridge.
+        (1, 4, 8, 5, NOT_A_ROAD)
+        (1, 4, 1, 4, NOT_A_ROAD)
+        (2, 4, 7, 4, NOT_A_ROAD)
+        (8, 5, 14, 5, NOT_A_ROAD)
+        (15, 3, 15, 0, NOT_A_ROAD)
+        (1, 4, -1, 4, OFF_MAP)
+        (1, 7, 1, MAP_H, OFF_MAP)
+        (18, 3, MAP_W, 3, OFF_MAP)
+    ]
+    for (x0, y0, x1, y1, want) in cases {
+        std.test.assert_eq("from $x0, $y0 to $x1, $y1", plan_road(t.tiles, t.nodes, t.streets, x0, y0, x1, y1), want)
+        std.test.assert_eq("from $x1, $y1 to $x0, $y0", plan_road(t.tiles, t.nodes, t.streets, x1, y1, x0, y0), want)
+    }
+}
+
+test "a road between two streets splits both, and shortens the way of someone already walking" {
+    let t: Town = drawn([
+        "..........."
+        ".#########."
+        ".#.......#."
+        ".#.......#."
+        ".#.......#."
+        ".#.......#."
+        ".#.......#."
+        ".#.......#."
+        ".#.......#."
+    ])
+    let west: i32 = move_in(mut t, 0, 8, 1, 8)
+    let east: i32 = move_in(mut t, 10, 8, 9, 8)
+    let corner: i32 = move_in(mut t, 0, 5, 1, 5)
+    send(mut t, 0, east)
+    // One tile up the street, with 21 to go.
+    assert stroll(mut t, 0, 1) == -1
+    assert way_left(t, t.people[0]) == 21 * UNIT
+    let old: i32 = t.people[0].street
+    let was: Town = t.clone()
+    let outcome: Outcome = lay(mut t, 1, 5, 9, 5)
+    assert outcome.reason == POSSIBLE
+    assert fault(t) == ""
+    assert harm(was, t) == ""
+    assert t.streets.len() == was.streets.len() + 3
+    assert t.streets[outcome.number.to_u64()].length == 8 * UNIT
+    // They are two tiles beyond the new crossing now, on the half with the new number.
+    let p: Person = t.people[0].clone()
+    assert p.street != old && p.street == t.buildings[west.to_u64()].street
+    assert p.along == 2 * UNIT
+    assert t.buildings[corner.to_u64()].street == old && t.buildings[corner.to_u64()].along == t.streets[old.to_u64()].length
+    assert stroll(mut t, 0, 100) == 2 + 8 + 3
+    // The next road goes on from the crossing that is there now.
+    let nodes: u64 = t.nodes.len()
+    assert lay(mut t, 9, 5, 20, 5).reason == POSSIBLE
+    assert fault(t) == ""
+    assert t.nodes.len() == nodes + 1
+}
+
+test "a road over two waters gets two bridges, from bank to bank" {
+    let t: Town = drawn(["#..~~~.~~..#", "#..~~~.~~..#", "#..~~~.~~..#", "#..~~~.~~..#"])
+    let west: i32 = move_in(mut t, 1, 1, 0, 1)
+    let east: i32 = move_in(mut t, 10, 1, 11, 1)
+    assert way_length(t.buildings[west.to_u64()], t.buildings[east.to_u64()], t.streets, t.dist, t.nodes.len()) >= UNREACHABLE
+    let outcome: Outcome = lay(mut t, 11, 3, 0, 3)
+    assert outcome.reason == POSSIBLE
+    assert fault(t) == ""
+    assert row(t, 3, 12) == "###===#==###"
+    let first: u64 = outcome.number.to_u64()
+    assert t.streets.len() == first + 4
+    let shape: str = ""
+    for s in t.streets[first..first + 4] { shape.push("${s.length / UNIT}${if s.bridge == 1 { "=" } else { "#" }} ") }
+    assert shape == "2# 4= 3= 2# "
+    assert way_length(t.buildings[west.to_u64()], t.buildings[east.to_u64()], t.streets, t.dist, t.nodes.len()) == 15 * UNIT
+    send(mut t, 0, east)
+    assert stroll(mut t, 0, 100) == 15
+}
+
+test "a dead end opens up land to build on" {
+    let t: Town = drawn(["#", "#", "#", "#", "#", "#", "#", "#", "#"])
+    assert find_lot(t.tiles, t.nodes, t.streets, 12, 7, KIND_HOME).0 == NO_ROOM
+    let outcome: Outcome = lay(mut t, 0, 4, 14, 4)
+    assert outcome.reason == POSSIBLE
+    assert fault(t) == ""
+    let (reason, lot) = find_lot(t.tiles, t.nodes, t.streets, 12, 6, KIND_HOME)
+    assert reason == POSSIBLE
+    assert lot.street == outcome.number
+    // And on from the end of it, round the corner.
+    assert lay(mut t, 14, 4, 14, 9).reason == POSSIBLE
+    assert fault(t) == ""
+    assert t.nodes.len() == 5
+}
+
+test "both halves of a closed street stay closed, and nobody on it is trapped" {
+    let ring: [str; 9] = [
+        ".#########."
+        ".#.......#."
+        ".#.......#."
+        ".#.......#."
+        ".#.......#."
+        ".#.......#."
+        ".#.......#."
+        ".#.......#."
+        ".#########."
+    ]
+    let t: Town = drawn(ring)
+    let north: i32 = move_in(mut t, 0, 3, 1, 3)
+    let south: i32 = move_in(mut t, 0, 5, 1, 5)
+    let east: i32 = move_in(mut t, 10, 5, 9, 5)
+    let low: i32 = move_in(mut t, 5, 9, 5, 8)
+    let old: i32 = t.buildings[north.to_u64()].street
+    // One goes south to pass the place where the crossing will be, one north, and one to the house of the other.
+    send(mut t, 0, low)
+    send(mut t, 1, east)
+    t.people.push(Person { ..t.people[0].clone() })
+    t.people[4].place = south
+    t.people[4].ahead = -1
+    t.people[1].ahead = t.streets[old.to_u64()].a
+    t.streets[old.to_u64()].load += 1
+    set_open(mut t.streets, old.to_u64(), false)
+    find_ways(mut t)
+    let was: Town = t.clone()
+    // This road leads nowhere, so from its crossing there is no way on.
+    let outcome: Outcome = lay(mut t, 1, 4, 5, 4)
+    assert outcome.reason == POSSIBLE
+    assert fault(t) == ""
+    assert harm(was, t) == ""
+    let half: i32 = t.buildings[south.to_u64()].street
+    assert half != old && t.streets[old.to_u64()].open == 0 && t.streets[half.to_u64()].open == 0
+    assert stroll(mut t, 4, 100) == 2
+    assert stroll(mut t, 0, 100) == 3 + 8 + 8 + 4
+    assert stroll(mut t, 1, 100) == 3 + 8 + 3
+}

@@ -14,7 +14,7 @@ A town in a browser tab whose people live their own days. Blood simulates it, pl
 - `people_needs.blood`: how needs fall with time and rise with what people do, and who is asleep.
 - `people_choices.blood`: what people do next, and why.
 - `lots.blood`: `find_lot`, `build` and `clear`: changes to what stands along the streets.
-- `roads.blood`: closing and opening streets, and new roads and bridges.
+- `roads.blood`: closing and opening streets, and new roads and bridges. A road that starts or ends in the middle of a street splits it: the first half keeps its number.
 - `people_changes.blood`: `welcome` and `farewell`, how people take a new building or the loss of one, and `pulse`, how the town is doing.
 - `web.blood`: the only functions the page may call, all named `tc_*`.
 - `testing.blood`: a whole town in memory, for tests. Each file's tests sit beside it in `*_tests.blood`.
