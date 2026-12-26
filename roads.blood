@@ -60,7 +60,9 @@ pub fn plan_road(tiles: [u8], nodes: [Node], streets: [Street], x0: i32, y0: i32
         }
         if tile != TILE_GRASS && tile != TILE_WATER { return TAKEN }
         // It may touch no street but the ones it joins, or the two would make one wide field of asphalt.
-        let joins: i32 = if t == road.from + 1 && start == TILE_STREET { 1 } else { 0 } + if t == road.to - 1 && end == TILE_STREET { 1 } else { 0 }
+        let joins: i32 = 0
+        if t == road.from + 1 && start == TILE_STREET { joins += 1 }
+        if t == road.to - 1 && end == TILE_STREET { joins += 1 }
         if paved_beside(tiles, at.x, at.y).0 > joins { return TAKEN }
         if last {
             new_nodes += 1
