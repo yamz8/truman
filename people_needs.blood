@@ -1,0 +1,76 @@
+/// How needs fall with time and rise with what people do.
+namespace tinycity
+
+/// Nobody awake settles down at home for longer than this without thinking again.
+/// So someone resting at home for longer is asleep, and the last half hour of a night is waking up.
+pub const LONGEST_REST: i32 = 30 * TICKS_PER_MINUTE
+
+/// What supplies one person's meal at home takes from the cupboard with each change of needs.
+priv const HELPING: i32 = 30
+
+/// What one change of needs does to each of them.
+@derive(Copy)
+priv struct Change {
+    food: i32
+    energy: i32
+    joy: i32
+    supplies: i32 = 0
+}
+
+/// True when `p` is asleep at home.
+pub fn asleep(p: Person, tick: i32) -> bool {
+    p.walking == 0 && p.doing == DO_REST && p.place == p.home && p.until - tick > LONGEST_REST
+}
+
+/// What the last few minutes did to `p`.
+priv fn change_for(p: Person, tick: i32) -> Change {
+    if p.walking == 1 { return Change { food: -5, energy: -6, joy: -1 } }
+    if asleep(p, tick) { return Change { food: -2, energy: 11, joy: 0 } }
+    let home: bool = p.place == p.home
+    if p.doing == DO_WORK { return Change { food: -5, energy: -5, joy: -3 } }
+    if p.doing == DO_LEARN { return Change { food: -5, energy: -5, joy: -2 } }
+    if p.doing == DO_SHOP { return Change { food: -4, energy: -5, joy: -1, supplies: 220 } }
+    if p.doing == DO_EAT {
+        // With nothing in the cupboard there is still a crust of bread.
+        if home { return Change { food: if p.supplies > 0 { 70 } else { 20 }, energy: 0, joy: 1 } }
+        return Change { food: 80, energy: 0, joy: if p.place == p.work { 1 } else { 9 } }
+    }
+    if p.doing == DO_PLAY { return if home { Change { food: -4, energy: -4, joy: 6 } } else { Change { food: -5, energy: -6, joy: 11 } } }
+    if p.doing == DO_VISIT { return Change { food: -4, energy: -3, joy: 9 } }
+    // Resting comforts the glum and bores the cheerful. When the way home is cut it is a nap in a chair.
+    Change { food: -4, energy: if home { 1 } else { 5 }, joy: if p.joy < 500 { 3 } else { -8 } }
+}
+
+priv fn changed(need: i32, by: i32) -> i32 { std.num.clamp(need + by, 0, 1000) }
+
+/// Changes the needs of person `i` by what they have been doing for the last `TICKS_PER_CHANGE` ticks.
+priv fn change_needs(mut people: [Person], i: u64, tick: i32) {
+    let by: Change = change_for(people[i], tick)
+    people[i].food = changed(people[i].food, by.food)
+    people[i].energy = changed(people[i].energy, by.energy)
+    people[i].joy = changed(people[i].joy, by.joy)
+    people[i].supplies = changed(people[i].supplies, by.supplies)
+    if people[i].doing == DO_EAT && people[i].walking == 0 && people[i].place == people[i].home {
+        // The household shares one cupboard. A bigger one cooks bigger pots, and buys more at a time.
+        let (first, end) = household(people, i)
+        let helping: i32 = HELPING * 2 / (end - first + 1).to_i32()
+        for member in first..end { people[member].supplies = changed(people[member].supplies, 0 - helping) }
+    }
+}
+
+/// The people who share the home of person `i`: from the first up to, not including, the second. They stand together in the array.
+priv fn household(people: [Person], i: u64) -> (u64, u64) {
+    let home: i32 = people[i].home
+    let first: u64 = i
+    let end: u64 = i + 1
+    while first > 0 && people[first - 1].home == home { first -= 1 }
+    while end < people.len() && people[end].home == home { end += 1 }
+    (first, end)
+}
+
+/// Person `i` comes home and puts what they bought in the cupboard.
+priv fn unpack(mut people: [Person], i: u64) {
+    let bought: i32 = people[i].supplies
+    let (first, end) = household(people, i)
+    for member in first..end { people[member].supplies = std.num.max(people[member].supplies, bought) }
+}
