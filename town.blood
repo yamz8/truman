@@ -36,7 +36,7 @@ priv fn draw_plan(start: u32, mut tiles: [u8], mut nodes: [Node], mut streets: [
         rng: next_random(mut rng)
         crossings
         middle: if first.level { Point { x: t, y: first.line } } else { Point { x: first.line, y: t } }
-        radius: random_between(mut rng, 68, 84)
+        radius: random_between(mut rng, 70, 92)
         order: random_between(mut rng, -2, 10)
         blocks: []
         main: Vec.filled(tiles.len(), false)

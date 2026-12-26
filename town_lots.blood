@@ -74,7 +74,7 @@ priv fn build_lots(mut plan: Plan, mut tiles: [u8], nodes: [Node], streets: [Str
             if zone != .Fields && zone != .Yards && chance(mut plan.rng, 60) { let _ = place(mut land, mut tiles, nodes, streets, block, KIND_PARK, 14, 6, 0) }
             continue
         }
-        if zone == .Fields && !chance(mut plan.rng, 30) { continue }
+        if zone == .Fields && !chance(mut plan.rng, 65) { continue }
         for side in sides(block) { fill(mut plan, mut land, mut tiles, nodes, streets, side, zone) }
     }
     open_shops(plan, mut land)

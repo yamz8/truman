@@ -82,7 +82,6 @@ priv fn lay_streets(mut plan: Plan, mut tiles: [u8]) {
         }
     }
     trim(plan, mut tiles)
-    drop_cut_off(plan, mut tiles)
 }
 
 /// The next street through `block`, or none when it's done.
@@ -106,7 +105,7 @@ priv fn choose_cut(mut plan: Plan, tiles: [u8], block: Block) -> Option<Cut> {
         plan.park = .Some(block)
         return .None
     }
-    if short > 7 + far / 14 || long > 12 + far / 8 {
+    if short > 7 + far / 16 || long > 12 + far / 9 {
         if best_cut(mut plan, tiles, block) is .Some(cut) { return .Some(cut) }
     }
     if quay(tiles, block) is .Some(cut) { return .Some(cut) }
@@ -307,21 +306,6 @@ priv fn trim(plan: Plan, mut tiles: [u8]) {
             }
         }
     }
-}
-
-/// Takes up the streets that can't be reached from the middle of town.
-priv fn drop_cut_off(plan: Plan, mut tiles: [u8]) {
-    let reached: Vec<bool> = Vec.filled(tiles.len(), false)
-    let ahead: Vec<Point> = [plan.middle]
-    reached[tile_at(plan.middle.x, plan.middle.y)] = true
-    while (try ahead.pop()).ok() is .Some(p) {
-        for to in beside(p) {
-            if !on_map(to.x, to.y) || reached[tile_at(to.x, to.y)] || !paved(tiles[tile_at(to.x, to.y)]) { continue }
-            reached[tile_at(to.x, to.y)] = true
-            ahead.push(to)
-        }
-    }
-    for i in 0..tiles.len() { if paved(tiles[i]) && !reached[i] { unpave(mut tiles, i) } }
 }
 
 /// Reads the nodes and streets off the paved tiles. False when there are too many.
