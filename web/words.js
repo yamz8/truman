@@ -1,7 +1,7 @@
 // What everybody and everything is called, and how to say what they're up to. The same city code
 // always gives the same names: they come from the seed and a number, never from chance.
-import { B, DO, KIND, MAP, P, TICKS_PER_DAY, seedOf } from "./city.js"
-import { wholeStreets } from "./ways.js"
+import { B, DO, KIND, MAP, P, S, TICKS_PER_DAY, seedOf } from "./city.js"
+import { Ways } from "./ways.js"
 
 const list = text => text.trim().split(/\s*,\s*/)
 
@@ -27,6 +27,8 @@ const STREET = list(`Acorn, Almond, Anchor, Barley, Basket, Beacon, Bellows, Bra
   Curlew, Damson, Dove, Elder, Fennel, Ferry, Fiddle, Finch, Fisher, Garland, Ginger, Glover, Hazel, Heron, Honey, Ivy, Juniper, Kestrel, Kite, Lantern, Larch, Lavender,
   Linden, Lock, Maple, Market, Mercer, Mill, Mint, Mulberry, Myrtle, Nutmeg, Oat, Orchard, Otter, Pear, Pepper, Pigeon, Plum, Poplar, Quarry, Quince, Rope, Rosemary, Rowan,
   Saddler, Saffron, Sorrel, Sparrow, Spinner, Station, Swallow, Tanner, Thimble, Thistle, Timber, Vine, Walnut, Weaver, Wheel, Willow`)
+const BRIDGE = list(`Heron, Ferryman’s, Lantern, Otter, Old Rope, Miller’s, Swan, Kingfisher, Three Geese, Fiddler’s, Willow, Stone Cat, Long Stride, Eel, Baker’s, Echo,
+  Moon, Barge, Washing Day, Skipping, Copper, Two Aunts, Reed, Lamplighter’s, Goose Foot, Whistling, Penny, Salmon`)
 const PARK = list(`Heron, Lime, Meadow, Orchard, Fountain, Magpie, Kite, Long, Poet’s, Bandstand, Hedgehog, Sundial, Bluebell, Fox, Picnic, Old Well, Lark, Moss`)
 const CAFE = [list("Blue, Copper, Second, Little, Crooked, Sleepy, Golden, Lucky, Paper, Red, Quiet, Round, Salted, Tin, Velvet, Warm"),
   list("Kettle, Spoon, Teapot, Fig, Lantern, Sparrow, Crumb, Ladle, Radish, Onion, Table, Goose, Pickle, Bean, Dumpling, Apron")]
@@ -66,36 +68,77 @@ export const weekday = tick => DAYS[Math.floor(tick / TICKS_PER_DAY) % 7]
 export const KIND_NAME = { [KIND.home]: "Home", [KIND.work]: "Workplace", [KIND.park]: "Park", [KIND.shop]: "Shop", [KIND.cafe]: "Café", [KIND.school]: "School" }
 
 export class Words {
+  #households
+  // Made while the town is still as it was drawn up, before any change to it.
   constructor(city) {
     this.city = city
     this.seed = seedOf(city.code)
-    const ways = this.ways = wholeStreets(city), b = city.buildings
-    this.streets = this.#each(ways.long.length, 1, n => STREET[n % STREET.length] + (n % 7 < 4 ? " Street" : [" Road", " Lane", " Row"][n % 7 - 4]))
+    this.ways = new Ways(city)
+    // Everything that ever had a name keeps it, gone or not, so `streets`, `bridges` and `buildings` only grow.
+    this.streets = []
+    this.bridges = []
+    this.buildings = []
+    // What a building takes its looks after: itself, or the one of its kind that stood there before.
+    this.like = []
+    this.addresses = []
+    this.plots = []
+    this.taken = { streets: new Set(), bridges: new Set(), buildings: new Set() }
+    this.#families()
+    this.grow()
+  }
+  // Names whatever is new since the last change.
+  grow() {
+    const { city, streets, bridges, buildings, ways } = this, b = city.buildings, s = city.streets
+    ways.grow()
+    while (streets.length < ways.long.length) streets.push(this.#name("streets", 1, streets.length, n => STREET[n % STREET.length] + (n % 7 < 4 ? " Street" : [" Road", " Lane", " Row"][n % 7 - 4])))
+    for (let i = 0; i < city.streetCount; i++) if (s[i * S.size + S.bridge]) bridges[i] ??= this.#name("bridges", 7, i, n => `${BRIDGE[n % BRIDGE.length]} Bridge`)
     const name = { [KIND.park]: n => `${PARK[n % PARK.length]} ${["Park", "Green", "Gardens"][n % 3]}`, [KIND.cafe]: n => `The ${CAFE[0][n % 16]} ${CAFE[1][(n >>> 8) % 16]}`,
       [KIND.school]: n => `${SCHOOL[n % SCHOOL.length]} School`, [KIND.shop]: n => `${FAMILY[n % FAMILY.length]} ${SHOP[(n >>> 8) % SHOP.length]}`,
       [KIND.work]: n => `${n % 5 ? FAMILY[n % FAMILY.length] : STREET[n % STREET.length]} ${WORK[(n >>> 8) % WORK.length][0]}` }
-    this.buildings = this.#each(city.buildingCount, 2, (n, i) => name[b[i * B.size + B.kind]]?.(n) ?? this.address(i))
-  }
-  // A name for each of `count`, trying again for one that is taken while there are any left.
-  #each(count, salt, name) {
-    const taken = new Set(), names = []
-    for (let i = 0; i < count; i++) {
-      let one = name(hash(this.seed, salt, i), i)
-      for (let again = 1; taken.has(one) && again < 40; again++) one = name(hash(this.seed, salt + again * 16, i), i)
-      taken.add(one)
-      names.push(one)
+    for (let i = buildings.length, k = i * B.size; i < city.buildingCount; i++, k += B.size) {
+      const kind = b[k + B.kind], [x, y, w, h] = [B.x, B.y, B.w, B.h].map(f => b[k + f])
+      // Whatever goes up where one of its kind was cleared away brings back its name and its looks.
+      const before = this.plots.findLastIndex((p, j) => p.kind === kind && b[j * B.size + B.kind] === KIND.gone && p.x + p.w / 2 >= x && p.x + p.w / 2 <= x + w && p.y + p.h / 2 >= y && p.y + p.h / 2 <= y + h)
+      this.like.push(before < 0 ? i : this.like[before])
+      this.plots.push({ x, y, w, h, kind })
+      this.addresses.push(this.#address(i))
+      buildings.push(!name[kind] ? this.addresses[i] : before < 0 ? this.#name("buildings", 2, i, name[kind]) : buildings[before])
     }
-    return names
+  }
+  // A name for number `i`, trying again for one that is taken. A town that has them all gets a New one.
+  #name(among, salt, i, name) {
+    const taken = this.taken[among]
+    let one = name(hash(this.seed, salt, i))
+    for (let again = 1; taken.has(one) && again < 40; again++) one = name(hash(this.seed, salt + again * 16, i))
+    while (taken.has(one)) one = `New ${one}`
+    taken.add(one)
+    return one
+  }
+  // A household stands together in the array of people. Who belongs to which is noted before anybody
+  // moves, since two that move into one house could no longer be told apart.
+  #families() {
+    const { people: p, count } = this.city
+    this.#households = new Int32Array(count)
+    for (let i = 1; i < count; i++) this.#households[i] = p[i * P.size + P.home] === p[(i - 1) * P.size + P.home] ? this.#households[i - 1] : i
+  }
+  // Everybody in the household of person `i`, wherever they live now.
+  #family(i) {
+    const of = this.#households, ours = []
+    for (let j = of[i]; j < of.length && of[j] === of[i]; j++) ours.push(j)
+    return ours
   }
   // Children have the name of the first grown-up at home, and so do most couples. Flatmates each have their own.
   person(i) {
-    const p = this.city.people, ours = [i, ...this.household(i)], first = Math.min(...ours), child = j => p[j * P.size + P.age] < 18
+    const p = this.city.people, ours = this.#family(i), child = j => p[j * P.size + P.age] < 18
     const family = ours.length === 2 || ours.some(child), shares = family && (child(i) || hash(this.seed, 6, i) % 4 > 0)
-    return `${GIVEN[hash(this.seed, 3, i) % GIVEN.length]} ${FAMILY[hash(this.seed, 4, shares ? first : i) % FAMILY.length]}`
+    return `${GIVEN[hash(this.seed, 3, i) % GIVEN.length]} ${FAMILY[hash(this.seed, 4, shares ? ours[0] : i) % FAMILY.length]}`
   }
   building(n) { return this.buildings[n] }
+  address(n) { return this.addresses[n] }
+  // What the piece of street `s` is called.
+  street(s) { return this.bridges[s] ?? this.streets[this.ways.of[s]] }
   // Numbers climb along the whole street, odd on one side and even on the other.
-  address(n) {
+  #address(n) {
     const b = this.city.buildings, i = n * B.size, s = b[i + B.street], up = this.ways.from[s] + Math.floor(b[i + B.along] / MAP.unit)
     const after = this.ways.level(s) ? b[i + B.y] * MAP.unit > b[i + B.doorY] : b[i + B.x] * MAP.unit > b[i + B.doorX]
     return `${up * 2 + (after ? 2 : 1)} ${this.streets[this.ways.of[s]]}`
@@ -115,11 +158,17 @@ export class Words {
     const days = starts >= 4200 && starts <= 6000 ? "Monday to Friday" : `not on ${DAYS[off]} and ${DAYS[(off + 1) % 7]}`
     return `${clock(starts)} to ${clock(ends)}${ends < starts ? " at night" : ""}, ${days}`
   }
-  // Who shares a home with person `i`. A household stands together in the array.
+  // Who else of the household of person `i` lives with them.
   household(i) {
-    const { people: p, count } = this.city, home = p[i * P.size + P.home], others = []
-    for (const step of [-1, 1]) for (let j = i + step; j >= 0 && j < count && p[j * P.size + P.home] === home && others.length < 8; j += step) others.push(j)
-    return others.sort((a, b) => a - b)
+    const p = this.city.people
+    return this.#family(i).filter(j => j !== i && p[j * P.size + P.home] === p[i * P.size + P.home])
+  }
+  // How many households live in building `n`, and how many people.
+  living(n) {
+    const { people: p, count } = this.city, found = new Set()
+    let people = 0
+    for (let i = 0, k = P.home; i < count; i++, k += P.size) if (p[k] === n) { people++; found.add(this.#households[i]) }
+    return { households: found.size, people }
   }
   asleep(i) {
     const p = this.city.people, k = i * P.size

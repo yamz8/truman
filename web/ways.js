@@ -3,23 +3,55 @@ import { B, N, P, S, MAP } from "./city.js"
 
 const FAR = 65535
 
-// Joins the pieces that run straight on into each other. `of[s]` is the street that piece `s` belongs
-// to, and `from[s]` how many tiles up that street the piece starts.
-export function wholeStreets(city) {
-  const { streets, nodes, streetCount } = city, of = new Int32Array(streetCount).fill(-1), from = new Int32Array(streetCount), long = []
-  const level = s => nodes[streets[s * S.size + S.a] * N.size + N.y] === nodes[streets[s * S.size + S.b] * N.size + N.y]
-  for (let s = 0; s < streetCount; s++) {
-    const on = level(s) ? N.east : N.south, back = level(s) ? N.west : N.north
-    if (of[s] >= 0 || nodes[streets[s * S.size + S.a] * N.size + back] >= 0) continue
-    let tiles = 0
-    for (let piece = s; piece >= 0; piece = nodes[streets[piece * S.size + S.b] * N.size + on]) {
-      of[piece] = long.length
-      from[piece] = tiles
-      tiles += streets[piece * S.size + S.length] / MAP.unit
-    }
-    long.push(tiles)
+// Which pieces make one street. What is known of a street never changes, so its name and its house
+// numbers stay when the town does: a piece cut in two stays part of its street, and a new road that
+// runs on from the end of a street belongs to it as well.
+export class Ways {
+  // The street that a piece belongs to, and how many tiles up that street it starts.
+  of = []
+  from = []
+  // How many tiles long each street is, and whether it is one of the long ones, which are wider.
+  long = []
+  main = []
+  #spans = []
+  constructor(city) {
+    this.city = city
+    this.grow()
   }
-  return { of, from, long, level }
+  // Both ends of piece `s`, in tiles.
+  span(s) {
+    const { streets, nodes } = this.city, end = way => { const n = streets[s * S.size + way] * N.size; return [nodes[n + N.x], nodes[n + N.y]].map(v => Math.floor(v / MAP.unit)) }
+    return [...end(S.a), ...end(S.b)]
+  }
+  level(s) { const [, y0, , y1] = this.span(s); return y0 === y1 }
+  // Takes in the pieces that are new, and those that were cut.
+  grow() {
+    const { streets, nodes, streetCount } = this.city, { of, from, long } = this, old = this.#spans, known = [...from], spans = Array.from({ length: streetCount }, (_, s) => this.span(s))
+    const tiles = ([x0, y0, x1, y1]) => x1 - x0 + y1 - y0
+    const within = ([x0, y0, x1, y1], [u0, v0, u1, v1]) => x0 >= u0 && y0 >= v0 && x1 <= u1 && y1 <= v1
+    for (let s = 0; s < streetCount; s++) {
+      const whole = s < old.length ? s : old.findIndex(span => within(spans[s], span))
+      if (whole < 0) continue
+      of[s] = of[whole]
+      from[s] = known[whole] + Math.max(0, tiles([...old[whole].slice(0, 2), ...spans[s].slice(0, 2)]))
+    }
+    const next = (s, end, level, on) => nodes[streets[s * S.size + end] * N.size + (level ? on ? N.east : N.west : on ? N.south : N.north)]
+    for (let s = 0; s < streetCount; s++) {
+      const level = spans[s][1] === spans[s][3], before = next(s, S.a, level, false)
+      if (of[s] !== undefined || before >= 0 && of[before] === undefined) continue
+      const run = []
+      let on = s
+      for (; on >= 0 && of[on] === undefined; on = next(on, S.b, level, true)) run.push(on)
+      const joins = before >= 0 ? of[before] : on >= 0 ? of[on] : -1, street = joins < 0 ? long.push(0) - 1 : joins
+      for (const piece of run) {
+        of[piece] = street
+        from[piece] = long[street]
+        long[street] += tiles(spans[piece])
+      }
+      if (joins < 0) this.main.push(long[street] > (level ? MAP.w : MAP.h) * 0.55)
+    }
+    this.#spans = spans
+  }
 }
 
 // The corners between person `i` and the door they walk to, in units, and how long the way is. The
