@@ -21,7 +21,8 @@ const HOURS = [
 const SUNRISE = 330, SUNSET = 1205
 const mix = (a, b, t) => a + (b - a) * t
 
-export function lightAt(tick) {
+// `gloom`, from 0 to 1, is how much cloud a flood brings.
+export function lightAt(tick, gloom = 0) {
   const minute = tick % TICKS_PER_DAY / 10, i = HOURS.findIndex(h => h[0] > minute)
   const [m0, sky0, sun0, lamps0] = HOURS[i - 1], [m1, sky1, sun1, lamps1] = HOURS[i], t = (minute - m0) / (m1 - m0)
   // The sun goes round by the top of the map, so shadows fall down the page at noon, where the eye
@@ -29,8 +30,8 @@ export function lightAt(tick) {
   const day = minute > SUNRISE && minute < SUNSET, turn = (minute - SUNRISE) / (SUNSET - SUNRISE) * Math.PI
   const x = day ? Math.cos(turn) : 0.6, y = -0.55, z = day ? Math.max(0.46, Math.sin(turn)) : 0.8, long = Math.hypot(x, y, z)
   return {
-    sky: sky0.map((v, k) => mix(v, sky1[k], t)),
-    sun: sun0.map((v, k) => mix(v, sun1[k], t)),
+    sky: sky0.map((v, k) => mix(v, sky1[k], t) * (1 - gloom * [0.1, 0.05, 0][k])),
+    sun: sun0.map((v, k) => mix(v, sun1[k], t) * (1 - gloom * 0.6)),
     lamps: mix(lamps0, lamps1, t),
     toSun: [x / long, y / long, z / long],
     // How far a shadow falls, and which way, for every tile of height.

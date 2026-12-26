@@ -3,7 +3,8 @@
 // All of it is measured in tiles, and made once for a town. After a change only what is new or gone
 // is laid out again. Every lot, street and tree takes its random numbers from what it is, never from
 // how many came before it, so the rest of the town stays as it was.
-import { B, KIND, MAP, N, S, TILE } from "./city.js"
+import { B, EVENT, KIND, MAP, N, S, TILE } from "./city.js"
+import { festival, grounds, market, places } from "./fair.js"
 import { hash } from "./words.js"
 
 export const PAD = 24, TEXELS = 6
@@ -14,9 +15,10 @@ const FLOOR = 0.34, LAMP_EVERY = 3.4
 // As many as the city can hold.
 export const MAX_BUILDINGS = 2500
 // How a patch, a block's roof and a round top are filled in. shaders.js knows them by the same numbers.
-export const PATCH = { plain: 0, paving: 1, zebra: 2, closed: 3, court: 4, pond: 5, flowers: 6, lawn: 7, way: 8, frame: 9, name: 10, plan: 11, sign: 12, dust: 13 }
-const ROOF = { plain: 0, tiles: 1, flat: 2, planks: 3, stripes: 4, hedge: 5, closed: 7 }
-const TOP = { leafy: 0, pine: 1, parasol: 2 }
+export const PATCH = { plain: 0, paving: 1, zebra: 2, closed: 3, court: 4, pond: 5, flowers: 6, lawn: 7, way: 8, frame: 9, name: 10, plan: 11, sign: 12, dust: 13, drowned: 14 }
+// `canvas` is the roof of a tent, and `goods` what lies on the table of a stall.
+const ROOF = { plain: 0, tiles: 1, flat: 2, planks: 3, stripes: 4, hedge: 5, closed: 7, canvas: 8, goods: 10 }
+const TOP = { leafy: 0, pine: 1, parasol: 2, tent: 3 }
 
 const HOMES = [0xd8674a, 0xc7523f, 0xe58a5c, 0xb9484a, 0xe0a067, 0xd4735e, 0xcf6248, 0x7f6a8f]
 const FLATS = [0xc77a63, 0xd49a7a, 0xb86a5e, 0xcfa48c]
@@ -31,6 +33,8 @@ const GARDENS = [0xb5cf8f, 0xaac988, 0xbfd39a, 0xb0cc94, 0xc4d6a0]
 export const SIZES = { patches: 8, blocks: 12, small: 12, tops: 8, glows: 8, bulbs: 8, signs: 8 }
 const empty = () => Object.fromEntries(Object.keys(SIZES).map(name => [name, []]))
 // Trees stand on a grid of tiles that goes on into the country around the town, at most one on each.
+// The sorts that a festival or a market is made of: `lights` are those that hang overhead.
+export const FAIR_SIZES = { patches: 8, blocks: 12, tops: 8, glows: 8, lights: 8 }
 const WOODS = { x: 1 - PAD, y: 1 - PAD, w: MAP.w + PAD * 2 - 2, h: MAP.h + PAD * 2 - 2 }
 
 // `lettered[n]` is how wide the name of street `n` came out, in pixels.
@@ -47,7 +51,7 @@ export function layOut(city, seed, words, lettered) {
 
   const patch = (r, color, { round = 0, fill = PATCH.plain, color2 = color } = {}, into = "patches") => part[into].push(...r, color, round, fill, color2)
   const block = (r, low, high, roof, wall, { rise = 0, ridge = 0, fill = ROOF.plain, glass = 0, owner = -1 } = {}, into = "blocks") =>
-    part[into].push(...r, low, high, rise, ridge, roof, wall, fill + glass * 8, owner)
+    part[into].push(...r, low, high, rise, ridge, roof, wall, fill + glass * 16, owner)
   const top = (x, y, r, high, color, kind = TOP.leafy) => part.tops.push(x, y, r, high, color, kind, chance(), 0)
   const tree = (x, y, r, pine = chance() < 0.16) => top(x, y, r, r * (pine ? 2.6 : 1.7), chance() < 0.035 ? 0xe9a3b4 : pine ? 0x3f7a62 : one(LEAVES), pine ? TOP.pine : TOP.leafy)
 
@@ -146,22 +150,22 @@ export function layOut(city, seed, words, lettered) {
   }
 
   const park = (n, l) => {
-    const { wide, deep, box, at, door } = l, big = Math.min(wide, deep) >= 4, path = 0xeadfc2, u = big ? wide / 2 : door
+    const { wide, deep, box, at, door } = l, g = grounds(l), { big, pond, long, across } = g, path = 0xeadfc2, u = big ? wide / 2 : door
     patch(box(0.03, 0.03, wide - 0.03, deep - 0.03), 0x8fbf78, { round: 0.35, fill: PATCH.lawn })
     enter(n, l, 0.4)
     patch(box(door - 0.17, -0.1, door + 0.17, deep / 2), path, { round: 0.1 })
     patch(box(0.5, deep / 2 - 0.16, wide - 0.5, deep / 2 + 0.16), path, { round: 0.16 })
     if (big) {
-      const ring = Math.min(1, wide * 0.16)
-      patch(box(u - ring - 0.32, deep / 2 - ring - 0.32, u + ring + 0.32, deep / 2 + ring + 0.32), path, { round: 9 })
-      patch(box(u - ring, deep / 2 - ring, u + ring, deep / 2 + ring), 0x57aeb6, { round: 9, fill: PATCH.pond, color2: 0xf4ecda })
-      for (const [cu, cv] of [[0.24, 0.25], [0.76, 0.25], [0.24, 0.76], [0.76, 0.76]]) if (chance() < 0.7)
-        patch(box(cu * wide - 0.55, cv * deep - 0.3, cu * wide + 0.55, cv * deep + 0.3), 0x7eb06c, { round: 0.3, fill: PATCH.flowers, color2: one([0xf2708a, 0xfbd45c, 0xf5f1ea, 0xc58ae0]) })
+      patch(box(u - pond - 0.32, deep / 2 - pond - 0.32, u + pond + 0.32, deep / 2 + pond + 0.32), path, { round: 9 })
+      patch(box(u - pond, deep / 2 - pond, u + pond, deep / 2 + pond), 0x57aeb6, { round: 9, fill: PATCH.pond, color2: 0xf4ecda })
+      // The beds by the lawn lie along its edge.
+      for (const [p, q] of [[long * 0.26, 0.42], [long * 0.26, across - 0.42], [long * 0.74, across * 0.25], [long * 0.74, across * 0.75]]) if (chance() < 0.7)
+        patch(g.rect(p - 0.55, q - 0.3, p + 0.55, q + 0.3), 0x7eb06c, { round: 0.3, fill: PATCH.flowers, color2: one([0xf2708a, 0xfbd45c, 0xf5f1ea, 0xc58ae0]) })
     }
-    for (let k = 0; k < wide * deep * 0.55; k++) {
+    for (let k = 0; k < wide * deep * 0.8; k++) {
       const tu = between(0.4, wide - 0.4), tv = between(0.45, deep - 0.4), r = between(0.32, 0.62)
-      const clear = Math.abs(tv - deep / 2) > r + 0.2 && Math.abs(tu - door) > r + 0.25 && (!big || Math.hypot(tu - u, tv - deep / 2) > Math.min(1, wide * 0.16) + r + 0.35)
-      if (clear) tree(...at(tu, tv), r)
+      const clear = Math.abs(tv - deep / 2) > r + 0.2 && Math.abs(tu - door) > r + 0.25 && (!big || Math.hypot(tu - u, tv - deep / 2) > pond + r + 0.35)
+      if (clear && g.clear(...at(tu, tv), r * 0.8)) tree(...at(tu, tv), r)
     }
     for (const bu of [0.28, 0.72]) block(box(bu * wide - 0.2, deep / 2 + 0.2, bu * wide + 0.2, deep / 2 + 0.3), 0, 0.1, 0xb07a4f, 0x8a5c3a, {}, "small")
   }
@@ -177,6 +181,26 @@ export function layOut(city, seed, words, lettered) {
     const l = lot(i)
     build[kind](n, l, Math.max(1, b[i + B.height]))
     if (glow[kind]) part.glows.push(...l.box(0.3, 0.3, l.wide - 0.3, l.deep - 0.3), 1.15, glow[kind], n, 0)
+  }
+
+  // Lays out the festival or the market in park `n`, piece by piece: what each piece is made of and when
+  // its turn is to go up. The park stays as it lies.
+  const fair = (n, kind) => {
+    look()
+    const i = n * B.size, l = lot(i), g = grounds(l), pieces = [], { rect, tops } = lots[n], trees = []
+    thing = 100000 + kind * 4000 + words.like[n]
+    salt = 0
+    for (let at = 0; at < tops.length; at += SIZES.tops) trees.push(tops.slice(at, at + 4))
+    const piece = (order, act) => {
+      part = Object.fromEntries(Object.keys(FAIR_SIZES).map(sort => [sort, []]))
+      act()
+      pieces.push({ order, part })
+    }
+    const kit = { piece, patch, block, top, chance, between, PATCH, ROOF, TOP,
+      glow: (r, reach, color, inside = 0) => part.glows.push(...r, reach, color, -1, inside),
+      light: (sort, [x, y, z], color, [a, b, c]) => part.lights.push(x, y, z, color, a, b, c, sort) }
+    const laid = kind === EVENT.festival ? festival(g, kit, trees) : market(g, kit)
+    return { ...laid, rect, pieces, spots: places(g, laid, rect, trees, between) }
   }
 
   // Streets: what is painted on them, what bars them and the lamps along them.
@@ -334,7 +358,7 @@ export function layOut(city, seed, words, lettered) {
   plant(whole)
 
   return {
-    field, entries, lots,
+    field, entries, lots, fair,
     // How high the tallest thing stands.
     tallest() {
       let most = 1
@@ -354,6 +378,34 @@ export function layOut(city, seed, words, lettered) {
       look()
       const areas = pave().map(([, x0, y0, x1, y1]) => wider([x0, y0, x1, y1], 2.2)), windows = areas.map(measure), planted = areas.map(plant)
       return { come: planted.flatMap(p => p.come), gone: planted.flatMap(p => p.gone), windows: [...windows, ...planted.map(p => p.window)] }
+    },
+    // Which way the river runs on every tile, as two bytes that point there. Beside the river it's the way of the water nearest by.
+    stream() {
+      look()
+      const { w, h } = MAP, ways = new Float32Array(w * h * 2), far = new Int32Array(w * h).fill(-1), wet = at => tiles[at] === TILE.water || tiles[at] === TILE.bridge
+      const around = (at, reach, act) => { const x = at % w, y = Math.floor(at / w); for (let j = Math.max(0, y - reach); j <= Math.min(h - 1, y + reach); j++) for (let i = Math.max(0, x - reach); i <= Math.min(w - 1, x + reach); i++) act(j * w + i, i - x, j - y) }
+      const rim = [...Array.from({ length: w }, (_, x) => [x, (h - 1) * w + x]).flat(), ...Array.from({ length: h }, (_, y) => [y * w, y * w + w - 1]).flat()]
+      const line = [rim.find(wet)].filter(at => at !== undefined)
+      for (const at of line) far[at] = 0
+      // How far down the river each tile of water is, from one of its ends.
+      for (let next = 0; next < line.length; next++) around(line[next], 1, to => { if (far[to] < 0 && wet(to)) { far[to] = far[line[next]] + 1; line.push(to) } })
+      for (const at of line) around(at, 3, (to, dx, dy) => { if (far[to] >= 0) { ways[at * 2] += dx * (far[to] - far[at]); ways[at * 2 + 1] += dy * (far[to] - far[at]) } })
+      for (let ring = 0, edge = line; ring < 5; ring++) {
+        const next = new Set()
+        for (const at of edge) around(at, 1, to => { if (far[to] < 0) next.add(to) })
+        for (const at of next) around(at, 1, to => { if (far[to] >= 0) { ways[at * 2] += ways[to * 2]; ways[at * 2 + 1] += ways[to * 2 + 1] } })
+        edge = [...next]
+        for (const at of edge) far[at] = 0
+      }
+      return Uint8Array.from(ways, (v, i) => { const long = Math.hypot(ways[i & ~1], ways[i | 1]); return 128 + (long ? v / long * 127 : 0) })
+    },
+    // The piece of street `s` that the river covers when it stands there, with `part` of its width under water, and its middle.
+    // At a crossing with a street that is dry the water stops short, so that people can pass there.
+    drowned(s, part) {
+      look()
+      const a = streets[s * S.size + S.a], z = streets[s * S.size + S.b], [x0, y0] = spot(a), [x1, y1] = spot(z), level = ways.level(s), wide = ways.main[ways.of[s]] ? 0.5 : 0.41, r = (wide + 0.12) * part
+      const [back, on] = [a, z].map(n => [N.north, N.east, N.south, N.west].map(way => nodes[n * N.size + way]).every(to => to < 0 || streets[to * S.size + S.wet] === 1) ? -r : Math.min(0.62, (x1 - x0 + y1 - y0) * 0.2))
+      return { rect: level ? [x0 + back, y0 - r, x1 - on, y0 + r] : [x0 - r, y0 + back, x0 + r, y1 - on], mid: [(x0 + x1) / 2, (y0 + y1) / 2], bridge: streets[s * S.size + S.bridge] === 1 }
     },
     tree: tile => woods.subarray(tile * SIZES.tops, (tile + 1) * SIZES.tops),
     // Everything of one sort in one list, but for the buildings and the trees in `apart`.
