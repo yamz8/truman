@@ -1,0 +1,45 @@
+/// The shortest way between every two nodes. Both tables are `nodes` by `nodes`, row = from:
+/// `next` holds the direction to leave in, `dist` the way's length in tiles.
+namespace tinycity
+
+/// The node at the other end of `street`.
+pub fn other_end(street: Street, node: i32) -> i32 { if street.a == node { street.b } else { street.a } }
+
+/// Fills both tables from the open streets. Run it again when a street opens or closes.
+pub fn build_routes(nodes: [Node], streets: [Street], mut next: [u8], mut dist: [u16]) {
+    let n: u64 = nodes.len()
+    for i in 0..n * n {
+        next[i] = NO_WAY
+        dist[i] = FAR
+    }
+    for i in 0..n {
+        dist[i * n + i] = 0
+        for d: u64 in 0..4 {
+            let link: i32 = nodes[i].links[d]
+            if link < 0 { continue }
+            let street: Street = streets[link.to_u64()]
+            if street.open == 0 { continue }
+            let to: u64 = i * n + other_end(street, i.to_i32()).to_u64()
+            let tiles: u16 = (street.length / UNIT).to_u16()
+            if tiles < dist[to] {
+                dist[to] = tiles
+                next[to] = d.to_u8()
+            }
+        }
+    }
+    // Floyd and Warshall: allow one more node in the middle of a way each time round.
+    for k in 0..n {
+        for i in 0..n {
+            let first: u32 = dist[i * n + k].to_u32()
+            if i == k || first == FAR.to_u32() { continue }
+            let leave: u8 = next[i * n + k]
+            for j in 0..n {
+                let total: u32 = first + dist[k * n + j].to_u32()
+                if total < dist[i * n + j].to_u32() {
+                    dist[i * n + j] = total.to_u16()
+                    next[i * n + j] = leave
+                }
+            }
+        }
+    }
+}

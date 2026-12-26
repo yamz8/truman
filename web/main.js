@@ -16,7 +16,7 @@ function build(exports) {
   const code = $("code").value.trim() || "tiny-city", count = Number($("people").value)
   city?.free()
   city = new City(exports, code, count)
-  city.run(Number(params.get("skip")) || 0)
+  city.run(Number(params.get("skip") ?? 390 * 10))
   params.delete("skip")
   painter.show(city)
   history.replaceState(null, "", "#" + new URLSearchParams({ code, people: count }))

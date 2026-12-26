@@ -1,0 +1,135 @@
+/// The shapes everything shares. The page reads these arrays in place, so every field is 32 bits
+/// and web/city.js names them in the same order. Positions are whole units: 256 to a tile.
+/// A tick is 6 seconds of city time, and ticks count up from midnight of the first day.
+namespace tinycity
+
+pub const MAP_W: i32 = 160
+pub const MAP_H: i32 = 100
+pub const UNIT: i32 = 256
+pub const TICKS_PER_MINUTE: i32 = 10
+pub const TICKS_PER_DAY: i32 = 14400
+
+/// The page makes arrays this long; `generate` never writes more.
+pub const MAX_NODES: u64 = 400
+pub const MAX_STREETS: u64 = 800
+pub const MAX_BUILDINGS: u64 = 2500
+
+pub const TILE_GRASS: u8 = 0
+pub const TILE_STREET: u8 = 1
+pub const TILE_BRIDGE: u8 = 2
+pub const TILE_WATER: u8 = 3
+pub const TILE_LOT: u8 = 4
+pub const TILE_PARK: u8 = 5
+
+pub const KIND_HOME: i32 = 0
+pub const KIND_WORK: i32 = 1
+pub const KIND_PARK: i32 = 2
+pub const KIND_SHOP: i32 = 3
+pub const KIND_CAFE: i32 = 4
+pub const KIND_SCHOOL: i32 = 5
+
+/// What a person is doing, or is on the way to do.
+pub const DO_REST: i32 = 0
+pub const DO_WORK: i32 = 1
+pub const DO_LEARN: i32 = 2
+pub const DO_SHOP: i32 = 3
+pub const DO_EAT: i32 = 4
+pub const DO_PLAY: i32 = 5
+pub const DO_VISIT: i32 = 6
+
+/// Directions, as they index `Node.links` and fill the route table.
+pub const NORTH: u64 = 0
+pub const EAST: u64 = 1
+pub const SOUTH: u64 = 2
+pub const WEST: u64 = 3
+/// In a route table: there is no way there.
+pub const NO_WAY: u8 = 255
+/// In a distance table: farther than any walk.
+pub const FAR: u16 = 65535
+
+/// A crossing, a bend or a dead end. `links` holds the street leaving each way, or -1.
+@repr(C)
+@derive(Copy, Eq, Show)
+pub struct Node {
+    x: i32 = 0
+    y: i32 = 0
+    links: [i32; 4] = [-1, -1, -1, -1]
+}
+
+/// A straight street between two nodes, a whole number of tiles long. `a` is the west or north end.
+/// `load` counts the people on it now.
+@repr(C)
+@derive(Copy, Eq, Show)
+pub struct Street {
+    a: i32 = 0
+    b: i32 = 0
+    length: i32 = 0
+    open: i32 = 1
+    bridge: i32 = 0
+    load: i32 = 0
+}
+
+/// A building or a park on its lot, in tiles. Its door is on `street`, `along` units from end `a`.
+/// `inside` counts the people in it now.
+@repr(C)
+@derive(Copy, Eq, Show)
+pub struct Building {
+    x: i32 = 0
+    y: i32 = 0
+    w: i32 = 0
+    h: i32 = 0
+    kind: i32 = 0
+    height: i32 = 0
+    street: i32 = 0
+    along: i32 = 0
+    door_x: i32 = 0
+    door_y: i32 = 0
+    inside: i32 = 0
+}
+
+/// One person. `place` is the building they're in, or walking to when `walking` is 1.
+/// On a walk they're `along` units up `street`, heading for node `ahead`, or for the door when
+/// `ahead` is -1. `work` is a workplace, a school for a child, or -1. Needs run from 0 to 1000,
+/// where 1000 is content. `until` is the tick at which they next decide what to do.
+@repr(C)
+@derive(Eq, Show)
+pub struct Person {
+    x: i32 = 0
+    y: i32 = 0
+    walking: i32 = 0
+    street: i32 = 0
+    along: i32 = 0
+    ahead: i32 = -1
+    place: i32 = 0
+    doing: i32 = 0
+    until: i32 = 0
+    home: i32 = 0
+    work: i32 = -1
+    shop: i32 = -1
+    cafe: i32 = -1
+    park: i32 = -1
+    friend: i32 = -1
+    age: i32 = 30
+    speed: i32 = 30
+    starts: i32 = 0
+    ends: i32 = 0
+    food: i32 = 1000
+    energy: i32 = 1000
+    joy: i32 = 1000
+    supplies: i32 = 1000
+    rng: u32 = 1
+}
+
+/// How much of each array `generate` filled.
+@repr(C)
+@derive(Copy, Eq, Show)
+pub struct Counts {
+    nodes: u32 = 0
+    streets: u32 = 0
+    buildings: u32 = 0
+}
+
+/// The middle of tile `t`, in units.
+pub fn tile_middle(t: i32) -> i32 { t * UNIT + UNIT / 2 }
+
+pub fn tile_at(x: i32, y: i32) -> u64 { (y * MAP_W + x).to_u64() }

@@ -1,0 +1,84 @@
+/// Lays out a town: its streets, and what stands along them.
+namespace tinycity
+
+const BLOCK: i32 = 11
+
+/// What stands on a lot: mostly workplaces in the middle of town, mostly homes at its edges.
+priv fn lot_kind(mut rng: u32, x: i32, y: i32) -> i32 {
+    let dx: i32 = (x * 2 - MAP_W) * 10 / MAP_W
+    let dy: i32 = (y * 2 - MAP_H) * 10 / MAP_H
+    let far: i32 = dx * dx + dy * dy
+    let roll: i32 = random_between(mut rng, 0, 100)
+    let work_share: i32 = if far < 14 { 60 } else if far < 50 { 28 } else { 6 }
+    if roll < work_share { return KIND_WORK }
+    if roll > 97 { KIND_SCHOOL } else if roll > 92 { KIND_SHOP } else if roll > 88 { KIND_CAFE } else { KIND_HOME }
+}
+
+/// Builds the town for `seed` into arrays of at least `MAX_*` zeroed or default items.
+pub fn generate(seed: u32, mut tiles: [u8], mut nodes: [Node], mut streets: [Street], mut buildings: [Building]) -> Counts {
+    let rng: u32 = seed_stream(seed, 0)
+    let across: i32 = (MAP_W - 1) / BLOCK + 1
+    let down: i32 = (MAP_H - 1) / BLOCK + 1
+    let counts: Counts = Counts {}
+    for tile in mut tiles { tile = TILE_GRASS }
+    for ny in 0..down {
+        for nx in 0..across {
+            nodes[counts.nodes.to_u64()] = Node { x: tile_middle(nx * BLOCK), y: tile_middle(ny * BLOCK) }
+            counts.nodes += 1
+        }
+    }
+    for ny in 0..down {
+        for nx in 0..across {
+            let here: i32 = ny * across + nx
+            if nx + 1 < across {
+                connect(mut nodes, mut streets, mut counts, here, here + 1)
+                for t in 0..BLOCK + 1 { tiles[tile_at(nx * BLOCK + t, ny * BLOCK)] = TILE_STREET }
+            }
+            if ny + 1 < down {
+                connect(mut nodes, mut streets, mut counts, here, here + across)
+                for t in 0..BLOCK + 1 { tiles[tile_at(nx * BLOCK, ny * BLOCK + t)] = TILE_STREET }
+            }
+        }
+    }
+    for by in 0..down - 1 {
+        for bx in 0..across - 1 {
+            let north: i32 = nodes[(by * across + bx).to_u64()].links[EAST]
+            let south: i32 = nodes[((by + 1) * across + bx).to_u64()].links[EAST]
+            for slot: i32 in 0..6 {
+                let on_north: bool = slot < 3
+                let left: i32 = bx * BLOCK + 1 + slot % 3 * 3
+                let top: i32 = by * BLOCK + if on_north { 1 } else { 7 }
+                // The first of each kind is certain, so that nobody is left without one.
+                let n: i32 = counts.buildings.to_i32()
+                let rolled: i32 = lot_kind(mut rng, left, top)
+                let kind: i32 = if n < 6 { n } else { rolled }
+                let along: i32 = (left + 1 - bx * BLOCK) * UNIT
+                let height: i32 = if kind == KIND_WORK { random_between(mut rng, 3, 10) } else { random_between(mut rng, 1, 4) }
+                buildings[n.to_u64()] = Building {
+                    x: left, y: top, w: 3, h: 4, kind, height
+                    street: if on_north { north } else { south }
+                    along
+                    door_x: tile_middle(left + 1)
+                    door_y: tile_middle((by + if on_north { 0 } else { 1 }) * BLOCK)
+                }
+                counts.buildings += 1
+                for ty in top..top + 4 {
+                    for tx in left..left + 3 { tiles[tile_at(tx, ty)] = if kind == KIND_PARK { TILE_PARK } else { TILE_LOT } }
+                }
+            }
+        }
+    }
+    counts
+}
+
+/// Adds the street from node `a` to node `b`, which lies east or south of it on the same line.
+priv fn connect(mut nodes: [Node], mut streets: [Street], mut counts: Counts, a: i32, b: i32) {
+    let from: Node = nodes[a.to_u64()]
+    let to: Node = nodes[b.to_u64()]
+    let id: i32 = counts.streets.to_i32()
+    streets[id.to_u64()] = Street { a, b, length: (to.x - from.x) + (to.y - from.y) }
+    let leave: u64 = if from.y == to.y { EAST } else { SOUTH }
+    nodes[a.to_u64()].links[leave] = id
+    nodes[b.to_u64()].links[(leave + 2) % 4] = id
+    counts.streets += 1
+}

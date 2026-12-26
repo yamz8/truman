@@ -1,0 +1,99 @@
+/// Getting from one door to another along the streets, looking up the way at every crossing.
+namespace tinycity
+
+priv const UNREACHABLE: i32 = 1_000_000_000
+
+/// How far it is, in units, from standing at `node` to the door of `to`, going in by end `end`.
+priv fn way_in(node: i32, end: i32, to: Building, streets: [Street], dist: [u16], nodes: u64) -> i32 {
+    let tiles: u16 = dist[node.to_u64() * nodes + end.to_u64()]
+    if tiles == FAR { return UNREACHABLE }
+    let street: Street = streets[to.street.to_u64()]
+    tiles.to_i32() * UNIT + if end == street.a { to.along } else { street.length - to.along }
+}
+
+/// The end of its own street by which `to` is nearest from `node`, and how far that is.
+priv fn best_end(node: i32, to: Building, streets: [Street], dist: [u16], nodes: u64) -> (i32, i32) {
+    let street: Street = streets[to.street.to_u64()]
+    let by_a: i32 = way_in(node, street.a, to, streets, dist, nodes)
+    let by_b: i32 = way_in(node, street.b, to, streets, dist, nodes)
+    if by_a <= by_b { (street.a, by_a) } else { (street.b, by_b) }
+}
+
+/// Sends `p`, who is inside the building at `p.place`, on the way to `to`.
+pub fn set_out(mut p: Person, to: i32, nodes: [Node], mut streets: [Street], mut buildings: [Building], dist: [u16]) {
+    let from: Building = buildings[p.place.to_u64()]
+    let goal: Building = buildings[to.to_u64()]
+    let street: Street = streets[from.street.to_u64()]
+    buildings[p.place.to_u64()].inside -= 1
+    streets[from.street.to_u64()].load += 1
+    p.walking = 1
+    p.place = to
+    p.street = from.street
+    p.along = from.along
+    if goal.street == from.street {
+        p.ahead = -1
+    } else {
+        let by_a: i32 = best_end(street.a, goal, streets, dist, nodes.len()).1 + from.along
+        let by_b: i32 = best_end(street.b, goal, streets, dist, nodes.len()).1 + street.length - from.along
+        p.ahead = if by_a <= by_b { street.a } else { street.b }
+    }
+    place_on_map(mut p, nodes, streets)
+}
+
+/// Sets `x` and `y` from the place on the street.
+priv fn place_on_map(mut p: Person, nodes: [Node], streets: [Street]) {
+    let street: Street = streets[p.street.to_u64()]
+    let a: Node = nodes[street.a.to_u64()]
+    let b: Node = nodes[street.b.to_u64()]
+    if a.y == b.y {
+        p.x = a.x + p.along
+        p.y = a.y
+    } else {
+        p.x = a.x
+        p.y = a.y + p.along
+    }
+}
+
+/// Moves `p` up to `pace` units along the way. True on arrival, when `p` is inside again.
+/// With no way left (a closed bridge, say), `p` waits at the crossing.
+pub fn walk(mut p: Person, pace: i32, nodes: [Node], mut streets: [Street], mut buildings: [Building], next: [u8], dist: [u16]) -> bool {
+    let left: i32 = pace
+    let goal: Building = buildings[p.place.to_u64()]
+    // A step can pass a crossing, so spend what is left of it on the next street.
+    while left > 0 {
+        let street: Street = streets[p.street.to_u64()]
+        let to: i32 = if p.ahead < 0 { goal.along } else if p.ahead == street.a { 0 } else { street.length }
+        let gap: i32 = (to - p.along).abs()
+        if gap > left {
+            p.along += if to > p.along { left } else { - left }
+            break
+        }
+        p.along = to
+        left -= gap
+        if p.ahead < 0 {
+            place_on_map(mut p, nodes, streets)
+            streets[p.street.to_u64()].load -= 1
+            buildings[p.place.to_u64()].inside += 1
+            p.walking = 0
+            return true
+        }
+        let node: i32 = p.ahead
+        let (end, far) = best_end(node, goal, streets, dist, nodes.len())
+        if far == UNREACHABLE { break }
+        let onto: i32 = if end == node {
+            p.ahead = -1
+            goal.street
+        } else {
+            let way: u8 = next[node.to_u64() * nodes.len() + end.to_u64()]
+            let link: i32 = nodes[node.to_u64()].links[way.to_u64()]
+            p.ahead = other_end(streets[link.to_u64()], node)
+            link
+        }
+        streets[p.street.to_u64()].load -= 1
+        streets[onto.to_u64()].load += 1
+        p.street = onto
+        p.along = if streets[onto.to_u64()].a == node { 0 } else { streets[onto.to_u64()].length }
+    }
+    place_on_map(mut p, nodes, streets)
+    false
+}

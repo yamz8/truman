@@ -1,0 +1,29 @@
+/// Random numbers that are the same on every computer.
+namespace tinycity
+
+/// The next number of a generator whose state is never zero (xorshift32).
+@overflow(wrap)
+pub fn next_random(mut state: u32) -> u32 {
+    let s: u32 = state
+    s = s ^ (s << 13)
+    s = s ^ (s >> 17)
+    s = s ^ (s << 5)
+    state = s
+    s
+}
+
+/// A starting state for stream `index` of `seed`, mixed so that neighbours don't look alike.
+@overflow(wrap)
+pub fn seed_stream(seed: u32, index: u32) -> u32 {
+    let h: u32 = (seed ^ 0x9e3779b9) + index * 0x85ebca6b
+    h = (h ^ (h >> 16)) * 0x7feb352d
+    h = (h ^ (h >> 15)) * 0x846ca68b
+    h = h ^ (h >> 16)
+    if h == 0 { 1 } else { h }
+}
+
+/// A whole number from `lo` up to, not including, `hi`.
+pub fn random_between(mut state: u32, lo: i32, hi: i32) -> i32 {
+    let span: u32 = (hi - lo).to_u32()
+    lo + (next_random(mut state) % span).to_i32()
+}

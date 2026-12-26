@@ -2,7 +2,8 @@
 import { B, P, MAP, KIND, TICKS_PER_DAY } from "./city.js"
 
 const SCALE = 10
-const GROUND = "#2a303c", STREET = "#3c4453", PARK = ["#3f5a45", "#456349"], HOME = ["#b9654a", "#c47a55", "#a8583f", "#cf9268"], WORK = ["#6f8aa3", "#8099ae", "#5f7a94"], TREE = "#5b7d58"
+const TILES = ["#2f3d38", "#3c4453", "#6b5d4a", "#2c4a66", "#2a303c", "#3f5a45"]
+const ROOFS = [["#b9654a", "#c47a55", "#a8583f", "#cf9268"], ["#6f8aa3", "#8099ae", "#5f7a94"], [], ["#d9a441"], ["#c9708f"], ["#8f7fc0"]]
 
 // A number from 0 to 1 that looks random but is always the same for the same `i`.
 function hash(i) {
@@ -13,33 +14,20 @@ function hash(i) {
 }
 
 function paintTown(city) {
-  const c = new OffscreenCanvas(MAP.w * SCALE, MAP.h * SCALE), g = c.getContext("2d")
-  g.fillStyle = GROUND
-  g.fillRect(0, 0, c.width, c.height)
-  g.fillStyle = STREET
-  for (let x = 0; x < MAP.w; x += MAP.block) g.fillRect(x * SCALE, 0, SCALE, c.height)
-  for (let y = 0; y < MAP.h; y += MAP.block) g.fillRect(0, y * SCALE, c.width, SCALE)
+  const c = new OffscreenCanvas(MAP.w * SCALE, MAP.h * SCALE), g = c.getContext("2d"), tiles = city.tiles
+  for (let y = 0; y < MAP.h; y++) for (let x = 0; x < MAP.w; x++) {
+    g.fillStyle = TILES[tiles[y * MAP.w + x]]
+    g.fillRect(x * SCALE, y * SCALE, SCALE, SCALE)
+  }
   const b = city.buildings
   for (let n = 0, i = 0; i < b.length; i += B.size, n++) {
     const x = b[i + B.x] * SCALE, y = b[i + B.y] * SCALE, w = b[i + B.w] * SCALE, h = b[i + B.h] * SCALE, kind = b[i + B.kind]
-    if (kind === KIND.park) {
-      g.fillStyle = PARK[n % 2]
-      g.fillRect(x, y, w, h)
-      g.fillStyle = TREE
-      for (let t = 0; t < 4; t++) {
-        g.beginPath()
-        g.arc(x + 5 + hash(n * 16 + t) * (w - 10), y + 5 + hash(n * 16 + t + 4) * (h - 10), 2.5 + hash(n * 16 + t + 8) * 2, 0, 7)
-        g.fill()
-      }
-      continue
-    }
-    const roofs = kind === KIND.home ? HOME : WORK, lift = Math.min(6, b[i + B.height])
+    if (kind === KIND.park) continue
+    const roofs = ROOFS[kind]
     g.fillStyle = "#1b202b"
-    g.fillRect(x + 3 + lift, y + 3 + lift, w - 6, h - 6)
+    g.fillRect(x + 6, y + 6, w - 6, h - 6)
     g.fillStyle = roofs[Math.floor(hash(n) * roofs.length)]
     g.fillRect(x + 3, y + 3, w - 6, h - 6)
-    g.fillStyle = "#ffffff18"
-    g.fillRect(x + 3, y + 3, w - 6, kind === KIND.home ? (h - 6) / 2 : 3)
   }
   return c
 }
@@ -48,7 +36,7 @@ function paintTown(city) {
 function paintLights(city) {
   const c = new OffscreenCanvas(MAP.w * SCALE, MAP.h * SCALE), g = c.getContext("2d")
   const b = city.buildings, p = city.people, used = new Set()
-  for (let i = 0; i < p.length; i += P.size) used.add(p[i + P.home]).add(p[i + P.work])
+  for (let i = 0; i < p.length; i += P.size) { used.add(p[i + P.home]); if (p[i + P.work] >= 0) used.add(p[i + P.work]) }
   g.fillStyle = "#ffc46b"
   for (const n of used) {
     const i = n * B.size, x = b[i + B.x] * SCALE, y = b[i + B.y] * SCALE
@@ -87,11 +75,8 @@ export class Painter {
       g.globalAlpha = 1
     }
     const p = city.people, k = SCALE / MAP.unit, size = city.count > 10000 ? 2 : city.count > 1000 ? 3 : 5
-    // Each keeps to one side of the street, by the way they're heading, so crowds pass each other.
-    for (const [state, color, side] of [[1, "#ffe9b8", -1.6], [3, "#9fd8ff", 1.6]]) {
-      g.fillStyle = color
-      for (let i = 0; i < p.length; i += P.size)
-        if (p[i + P.state] === state) g.fillRect(p[i + P.x] * k - size / 2 + side, p[i + P.y] * k - size / 2 + side, size, size)
-    }
+    g.fillStyle = "#ffe9b8"
+    for (let i = 0; i < p.length; i += P.size)
+      if (p[i + P.walking]) g.fillRect(p[i + P.x] * k - size / 2, p[i + P.y] * k - size / 2, size, size)
   }
 }

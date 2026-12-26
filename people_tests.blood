@@ -1,0 +1,49 @@
+namespace tinycity
+
+/// Everyone is either inside one building or on one street, and the counts say so.
+fn counts_agree(t: Town) -> bool {
+    let inside: Vec<i32> = Vec.filled(t.buildings.len(), 0)
+    let load: Vec<i32> = Vec.filled(t.streets.len(), 0)
+    for p in t.people {
+        if p.walking == 1 { load[p.street.to_u64()] += 1 } else { inside[p.place.to_u64()] += 1 }
+    }
+    for i in 0..inside.len() { if inside[i] != t.buildings[i].inside { return false } }
+    for i in 0..load.len() { if load[i] != t.streets[i].load { return false } }
+    true
+}
+
+test "nobody is lost or counted twice, all day long" {
+    let t: Town = Town.new(5, 300)
+    assert counts_agree(t)
+    let from: i32 = 0
+    while from < TICKS_PER_DAY {
+        let _ = t.run(from, from + 720)
+        from += 720
+        assert counts_agree(t)
+    }
+}
+
+test "the same code gives the same city, and another code another" {
+    let a: Town = Town.new(99, 100)
+    let b: Town = Town.new(99, 100)
+    let c: Town = Town.new(100, 100)
+    let _ = a.run(0, 9000)
+    let _ = b.run(0, 9000)
+    let _ = c.run(0, 9000)
+    assert a.buildings == b.buildings
+    assert checksum(a.people) == checksum(b.people)
+    assert checksum(a.people) != checksum(c.people)
+}
+
+test "people go out in the day and sleep at home at night" {
+    let t: Town = Town.new(8, 300)
+    let noon: i32 = 720 * TICKS_PER_MINUTE
+    let _ = t.run(0, noon)
+    let out: u64 = 0
+    for p in t.people { if p.place != p.home { out += 1 } }
+    assert out > 150
+    let _ = t.run(noon, TICKS_PER_DAY + 180 * TICKS_PER_MINUTE)
+    let home: u64 = 0
+    for p in t.people { if p.place == p.home && p.walking == 0 { home += 1 } }
+    assert home > 240
+}

@@ -1,26 +1,37 @@
 /// What the page calls. The page owns the arrays, in this module's memory, and lends them to each call.
 namespace tinycity.web
 
-@export("tc_building_size")
-pub fn building_size() -> u32 { std.mem.size_of<tinycity.Building>().to_u32() }
-
-@export("tc_person_size")
-pub fn person_size() -> u32 { std.mem.size_of<tinycity.Person>().to_u32() }
-
-@export("tc_generate")
-pub fn generate(seed: u32, mut buildings: [tinycity.Building]) -> u32 { tinycity.generate(seed, mut buildings) }
-
-@export("tc_populate")
-pub fn populate(seed: u32, buildings: [tinycity.Building], mut people: [tinycity.Person]) {
-    tinycity.populate(seed, buildings, mut people)
+/// The size in bytes of struct `which`, so the page can refuse to start when it was built for another.
+@export("tc_size")
+pub fn size(which: u32) -> u32 {
+    if which == 0 { return std.mem.size_of<tinycity.Node>().to_u32() }
+    if which == 1 { return std.mem.size_of<tinycity.Street>().to_u32() }
+    if which == 2 { return std.mem.size_of<tinycity.Building>().to_u32() }
+    if which == 3 { return std.mem.size_of<tinycity.Person>().to_u32() }
+    std.mem.size_of<tinycity.Counts>().to_u32()
 }
 
-/// Runs `ticks` ticks from `clock` and returns how many people were walking in the last one.
+@export("tc_generate")
+pub fn generate(seed: u32, mut tiles: [u8], mut nodes: [tinycity.Node], mut streets: [tinycity.Street], mut buildings: [tinycity.Building], mut counts: [tinycity.Counts]) {
+    counts[0] = tinycity.generate(seed, mut tiles, mut nodes, mut streets, mut buildings)
+}
+
+@export("tc_routes")
+pub fn routes(nodes: [tinycity.Node], streets: [tinycity.Street], mut next: [u8], mut dist: [u16]) {
+    tinycity.build_routes(nodes, streets, mut next, mut dist)
+}
+
+@export("tc_populate")
+pub fn populate(seed: u32, mut buildings: [tinycity.Building], mut people: [tinycity.Person]) {
+    tinycity.populate(seed, mut buildings, mut people)
+}
+
+/// Runs `ticks` ticks from tick `tick` and returns how many people were walking in the last one.
 @export("tc_run")
-pub fn run(mut people: [tinycity.Person], buildings: [tinycity.Building], clock: i32, ticks: i32) -> u32 {
+pub fn run(mut people: [tinycity.Person], nodes: [tinycity.Node], mut streets: [tinycity.Street], mut buildings: [tinycity.Building], next: [u8], dist: [u16], tick: i32, ticks: i32) -> u32 {
     let walking: u32 = 0
     for t in 0..ticks {
-        walking = tinycity.step(mut people, buildings, (clock + t) % tinycity.TICKS_PER_DAY)
+        walking = tinycity.step(mut people, nodes, mut streets, mut buildings, next, dist, tick + t)
     }
     walking
 }

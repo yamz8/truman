@@ -1,0 +1,45 @@
+namespace tinycity
+
+/// True when `p` stands on the line of their street.
+fn on_their_street(t: Town, p: Person) -> bool {
+    let s: Street = t.streets[p.street.to_u64()]
+    let a: Node = t.nodes[s.a.to_u64()]
+    let b: Node = t.nodes[s.b.to_u64()]
+    p.x >= a.x && p.x <= b.x && p.y >= a.y && p.y <= b.y
+}
+
+test "walkers stay on the streets, never jump, and arrive at the door" {
+    let t: Town = Town.new(42, 80)
+    let bad: u64 = 0
+    let arrived: u64 = 0
+    for i in 0..t.people.len() {
+        let p: Person = t.people[i].clone()
+        set_out(mut p, p.work, t.nodes, mut t.streets, mut t.buildings, t.dist)
+        for _tick in 0..5000 {
+            let x: i32 = p.x
+            let y: i32 = p.y
+            let done: bool = walk(mut p, 200, t.nodes, mut t.streets, mut t.buildings, t.next, t.dist)
+            if (p.x - x).abs() + (p.y - y).abs() > 200 || !on_their_street(t, p) { bad += 1 }
+            if done { break }
+        }
+        let b: Building = t.buildings[p.work.to_u64()]
+        if p.walking == 0 && p.x == b.door_x && p.y == b.door_y { arrived += 1 }
+    }
+    assert bad == 0
+    assert arrived == t.people.len()
+}
+
+test "someone whose way is cut waits at a crossing, and goes on when it opens" {
+    let t: Town = Town.new(42, 1)
+    let p: Person = t.people[0].clone()
+    set_out(mut p, p.work, t.nodes, mut t.streets, mut t.buildings, t.dist)
+    for s in mut t.streets { s.open = 0 }
+    build_routes(t.nodes, t.streets, mut t.next, mut t.dist)
+    for _tick in 0..3000 { let _ = walk(mut p, 200, t.nodes, mut t.streets, mut t.buildings, t.next, t.dist) }
+    let waiting: bool = p.walking == 1
+    for s in mut t.streets { s.open = 1 }
+    build_routes(t.nodes, t.streets, mut t.next, mut t.dist)
+    for _tick in 0..3000 { if p.walking == 1 { let _ = walk(mut p, 200, t.nodes, mut t.streets, mut t.buildings, t.next, t.dist) } }
+    assert waiting
+    assert p.walking == 0
+}

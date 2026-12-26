@@ -1,0 +1,43 @@
+/// A whole town in memory, for tests.
+namespace tinycity
+
+pub struct Town {
+    tiles: Vec<u8>
+    nodes: Vec<Node>
+    streets: Vec<Street>
+    buildings: Vec<Building>
+    people: Vec<Person>
+    next: Vec<u8>
+    dist: Vec<u16>
+}
+
+pub fn Town.new(seed: u32, people: u64) -> Town {
+    let t: Town = Town {
+        tiles: Vec.filled((MAP_W * MAP_H).to_u64(), 0)
+        nodes: Vec.filled(MAX_NODES, Node {})
+        streets: Vec.filled(MAX_STREETS, Street {})
+        buildings: Vec.filled(MAX_BUILDINGS, Building {})
+        people: Vec.filled(people, Person {})
+        next: []
+        dist: []
+    }
+    let counts: Counts = generate(seed, mut t.tiles, mut t.nodes, mut t.streets, mut t.buildings)
+    t.nodes.truncate(counts.nodes.to_u64())
+    t.streets.truncate(counts.streets.to_u64())
+    t.buildings.truncate(counts.buildings.to_u64())
+    let n: u64 = t.nodes.len()
+    t.next = Vec.filled(n * n, NO_WAY)
+    t.dist = Vec.filled(n * n, FAR)
+    build_routes(t.nodes, t.streets, mut t.next, mut t.dist)
+    populate(seed, mut t.buildings, mut t.people)
+    t
+}
+
+/// Runs ticks `from` up to, not including, `to`, and returns how many walked in the last one.
+pub fn Town.run(mut t: Town, from: i32, to: i32) -> u32 {
+    let walking: u32 = 0
+    for tick in from..to {
+        walking = step(mut t.people, t.nodes, mut t.streets, mut t.buildings, t.next, t.dist, tick)
+    }
+    walking
+}

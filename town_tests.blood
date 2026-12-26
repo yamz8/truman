@@ -1,0 +1,86 @@
+namespace tinycity
+
+fn count_kind(t: Town, kind: i32) -> u64 {
+    let n: u64 = 0
+    for b in t.buildings { if b.kind == kind { n += 1 } }
+    n
+}
+
+fn is_street(tile: u8) -> bool { tile == TILE_STREET || tile == TILE_BRIDGE }
+
+test "streets are straight, run from their west or north end, and lie on street tiles" (seed: u64) {
+    let t: Town = Town.new(seed.to_u32() * 7919 + 1, 1)
+    let bad: u64 = 0
+    for i in 0..t.streets.len() {
+        let s: Street = t.streets[i]
+        let a: Node = t.nodes[s.a.to_u64()]
+        let b: Node = t.nodes[s.b.to_u64()]
+        let level: bool = a.y == b.y && b.x > a.x
+        let upright: bool = a.x == b.x && b.y > a.y
+        if !(level || upright) || s.length != (b.x - a.x) + (b.y - a.y) || s.length % UNIT != 0 {
+            bad += 1
+            continue
+        }
+        let leave: u64 = if level { EAST } else { SOUTH }
+        if a.links[leave] != i.to_i32() || b.links[(leave + 2) % 4] != i.to_i32() { bad += 1 }
+        for step in 0..s.length / UNIT + 1 {
+            let x: i32 = a.x / UNIT + if level { step } else { 0 }
+            let y: i32 = a.y / UNIT + if level { 0 } else { step }
+            if !is_street(t.tiles[tile_at(x, y)]) { bad += 1 }
+        }
+    }
+    assert bad == 0
+}
+
+test "every lot is on the map, off the streets and the water, and shares no tile" (seed: u64) {
+    let t: Town = Town.new(seed.to_u32() * 104729 + 3, 1)
+    let taken: Vec<bool> = Vec.filled((MAP_W * MAP_H).to_u64(), false)
+    let bad: u64 = 0
+    for b in t.buildings {
+        if b.x < 0 || b.y < 0 || b.w < 1 || b.h < 1 || b.x + b.w > MAP_W || b.y + b.h > MAP_H {
+            bad += 1
+            continue
+        }
+        for y in b.y..b.y + b.h {
+            for x in b.x..b.x + b.w {
+                let at: u64 = tile_at(x, y)
+                let want: u8 = if b.kind == KIND_PARK { TILE_PARK } else { TILE_LOT }
+                if taken[at] || t.tiles[at] != want { bad += 1 }
+                taken[at] = true
+            }
+        }
+    }
+    assert bad == 0
+}
+
+test "every door is on its street, beside its lot" (seed: u64) {
+    let t: Town = Town.new(seed.to_u32() * 31 + 5, 1)
+    let bad: u64 = 0
+    for b in t.buildings {
+        let s: Street = t.streets[b.street.to_u64()]
+        let a: Node = t.nodes[s.a.to_u64()]
+        let level: bool = a.y == t.nodes[s.b.to_u64()].y
+        let x: i32 = a.x + if level { b.along } else { 0 }
+        let y: i32 = a.y + if level { 0 } else { b.along }
+        if b.along < 0 || b.along > s.length || x != b.door_x || y != b.door_y { bad += 1 }
+        let tx: i32 = x / UNIT
+        let ty: i32 = y / UNIT
+        let beside: bool = tx >= b.x - 1 && tx <= b.x + b.w && ty >= b.y - 1 && ty <= b.y + b.h
+        if !beside { bad += 1 }
+    }
+    assert bad == 0
+}
+
+test "every town has some of everything, and room for its people" (seed: u64) {
+    let t: Town = Town.new(seed.to_u32() * 613 + 7, 1)
+    for kind: i32 in 0..6 { assert count_kind(t, kind) > 0 }
+    assert count_kind(t, KIND_HOME) >= 150
+    assert count_kind(t, KIND_WORK) >= 40
+}
+
+test "you can walk from anywhere to anywhere" (seed: u64) {
+    let t: Town = Town.new(seed.to_u32() * 2689 + 9, 1)
+    let cut_off: u64 = 0
+    for d in t.dist { if d == FAR { cut_off += 1 } }
+    assert cut_off == 0
+}

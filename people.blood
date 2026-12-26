@@ -1,0 +1,74 @@
+/// Who lives in the town, and how they spend their days.
+namespace tinycity
+
+/// A random building of `kind`, or the first there is when many tries find none, or -1.
+priv fn pick(mut rng: u32, buildings: [Building], kind: i32) -> i32 {
+    for _try in 0..64 {
+        let i: i32 = random_between(mut rng, 0, buildings.len().to_i32())
+        if buildings[i.to_u64()].kind == kind { return i }
+    }
+    for i in 0..buildings.len() { if buildings[i].kind == kind { return i.to_i32() } }
+    -1
+}
+
+/// Fills the town with people, at home at tick 0. Each is made from a random stream of their own.
+pub fn populate(seed: u32, mut buildings: [Building], mut people: [Person]) {
+    let count: i32 = people.len().to_i32()
+    for i in 0..people.len() {
+        let rng: u32 = seed_stream(seed, i.to_u32() + 1)
+        let home: i32 = pick(mut rng, buildings, KIND_HOME)
+        let work: i32 = pick(mut rng, buildings, KIND_WORK)
+        let door: Building = buildings[home.to_u64()]
+        buildings[home.to_u64()].inside += 1
+        let starts: i32 = random_between(mut rng, 405, 570) * TICKS_PER_MINUTE
+        people[i] = Person {
+            x: door.door_x, y: door.door_y, place: home, home, work
+            shop: pick(mut rng, buildings, KIND_SHOP)
+            cafe: pick(mut rng, buildings, KIND_CAFE)
+            park: pick(mut rng, buildings, KIND_PARK)
+            friend: random_between(mut rng, 0, count)
+            age: random_between(mut rng, 18, 80)
+            speed: random_between(mut rng, 26, 44)
+            starts
+            ends: starts + random_between(mut rng, 450, 570) * TICKS_PER_MINUTE
+            until: starts
+            rng
+        }
+    }
+}
+
+/// Moves everyone on by one tick. Returns how many are out walking.
+pub fn step(mut people: [Person], nodes: [Node], mut streets: [Street], mut buildings: [Building], next: [u8], dist: [u16], tick: i32) -> u32 {
+    let walking: u32 = 0
+    for p in mut people {
+        if p.walking == 1 {
+            walking += 1
+            let _ = walk(mut p, p.speed, nodes, mut streets, mut buildings, next, dist)
+        } else if tick >= p.until {
+            let today: i32 = tick / TICKS_PER_DAY * TICKS_PER_DAY
+            if p.place == p.home {
+                p.doing = DO_WORK
+                p.until = today + p.ends
+                set_out(mut p, p.work, nodes, mut streets, mut buildings, dist)
+            } else {
+                p.doing = DO_REST
+                p.until = today + TICKS_PER_DAY + p.starts
+                set_out(mut p, p.home, nodes, mut streets, mut buildings, dist)
+            }
+        }
+    }
+    walking
+}
+
+/// A number that differs when anybody's place or needs differ: two computers compare it.
+@overflow(wrap)
+pub fn checksum(people: [Person]) -> u32 {
+    let h: u32 = 0x811c9dc5
+    for p in people {
+        for v in [p.x, p.y, p.place, p.doing, p.until, p.food, p.energy, p.joy, p.supplies] {
+            h = (h ^ v.to_u32()) * 0x01000193
+        }
+        h = (h ^ p.rng) * 0x01000193
+    }
+    h
+}
