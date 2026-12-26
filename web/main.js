@@ -99,7 +99,7 @@ function pick(sort, number, go = true) {
     if (had) map.focus({ preventScroll: true })
   } else {
     // A phone has room for one of them.
-    if (narrow()) kit(false)
+    if (folded()) kit(false)
     const moved = $("panel").contains(document.activeElement)
     panel.open(city, words, sort, number)
     if (moved) $("shut").focus({ preventScroll: true })
@@ -127,7 +127,8 @@ function meet() {
   pick("person", found)
 }
 
-const narrow = () => innerWidth <= 700
+// These two are as in style.css: a narrow page has the panel at the bottom, and a folded one has its tools behind a button.
+const narrow = () => innerWidth <= 700, folded = () => narrow() || innerHeight <= 480
 // Takes the tools out or puts them away, on a phone. Elsewhere they are always there.
 function kit(out) {
   if ($("tools").classList.contains("open") === out) return
@@ -149,7 +150,7 @@ function layout(jump) {
   const width = innerWidth, height = innerHeight, topOf = id => $(id).getBoundingClientRect().top, style = document.documentElement.style
   let dock = topOf("controls")
   style.setProperty("--below", `${Math.round(height - dock + 8)}px`)
-  if (narrow() && $("tools").classList.contains("open")) dock = topOf("tools")
+  if (folded() && $("tools").classList.contains("open")) dock = topOf("tools")
   style.setProperty("--dock", `${Math.round(height - dock + 8)}px`)
   const free = { left: 0, top: narrow() ? document.querySelector("header").getBoundingClientRect().bottom : 0, right: width, bottom: dock }
   if (!$("panel").hidden) {
@@ -420,7 +421,7 @@ function listen() {
 
   // Takes a tool. One that a key took points under the mouse, or at the middle of the map when no mouse is there.
   const take = (id, byKey) => {
-    if (narrow()) kit(true)
+    if (folded()) kit(true)
     tools.take(id)
     if (byKey) again()
   }

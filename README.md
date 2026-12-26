@@ -25,7 +25,12 @@ Type any word as the city code and you get the town that belongs to it, with its
 | M | Meet someone |
 | +, -, arrows | Zoom and move the map; the mouse wheel and dragging do too |
 | 0 | See the whole town |
-| Escape | Close the panel |
+| Escape | Put the tool away, or close the panel |
+| C, X | Close or open a street, clear a building |
+| R | Lay a road: press on a street and drag |
+| H, W, S, F, O, P | Build a home, workplace, shop, café, school or park |
+| Enter | Use the tool in the middle of the map |
+| Ctrl+Z | Undo the last change |
 
 ## Run it
 
