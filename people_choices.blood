@@ -248,6 +248,9 @@ priv fn time_at(p: Person, to: i32, far: i32, free: i32, streets: [Street], buil
 priv fn wish_of(people: [Person], i: u64, plan: Plans, free: i32, roll: i32, streets: [Street], buildings: [Building], dist: [u16], nodes: u64, tick: i32) -> (i32, i32) {
     let home: i32 = people[i].home
     let place: i32 = people[i].place
+    // Straight home with the shopping.
+    if people[i].doing == DO_SHOP && place != home { return (DO_REST, home) }
+
     let age: i32 = people[i].age
     let food: i32 = people[i].food
     let energy: i32 = people[i].energy
@@ -256,9 +259,6 @@ priv fn wish_of(people: [Person], i: u64, plan: Plans, free: i32, roll: i32, str
     let at_shop: i32 = time_at(people[i], people[i].shop, TREK, free, streets, buildings, dist, nodes, tick)
     let at_cafe: i32 = time_at(people[i], people[i].cafe, STROLL, free, streets, buildings, dist, nodes, tick)
     let at_park: i32 = time_at(people[i], people[i].park, STROLL, free, streets, buildings, dist, nodes, tick)
-
-    // Straight home with the shopping.
-    if people[i].doing == DO_SHOP && place != home { return (DO_REST, home) }
 
     // People drop in at the shop on their way sooner than they go out for it.
     let low: bool = supplies < if place == home { 300 } else { 500 }

@@ -192,6 +192,28 @@ test "a busy street is slower in the rush hour than at noon" {
     assert before * 5 < after * 4
 }
 
+test "a tick takes someone less far through a crowd" {
+    let t: Town = Town.new(6, 1)
+    let _ = t.run(0, 470 * TICKS_PER_MINUTE)
+    let tick: i32 = 470 * TICKS_PER_MINUTE
+    while t.people[0].walking == 0 || t.people[0].ahead < 0 {
+        let _ = t.run(tick, tick + 1)
+        tick += 1
+    }
+    // From the middle of a street, so that one tick stays on it.
+    let street: u64 = t.people[0].street.to_u64()
+    let middle: i32 = t.streets[street].length / 2
+    let moved: Vec<i32> = []
+    for load in [1i32, 200] {
+        t.people[0].along = middle
+        t.streets[street].load = load
+        let _ = t.run(tick, tick + 1)
+        moved.push((t.people[0].along - middle).abs())
+    }
+    assert moved[0] == t.people[0].speed
+    assert moved[1] > 0 && moved[1] * 2 < moved[0]
+}
+
 test "whoever can't get through turns for home, nobody is lost, and life goes on when the streets open" {
     let t: Town = Town.new(5, 300)
     let _ = t.run(0, 470 * TICKS_PER_MINUTE)
@@ -199,7 +221,11 @@ test "whoever can't get through turns for home, nobody is lost, and life goes on
     for p in t.people { if p.walking == 1 && p.place != p.home { out += 1 } }
     for s in mut t.streets { s.open = 0 }
     build_routes(t.nodes, t.streets, mut t.next, mut t.dist)
-    let _ = t.run(470 * TICKS_PER_MINUTE, 660 * TICKS_PER_MINUTE)
+    let _ = t.run(470 * TICKS_PER_MINUTE, 490 * TICKS_PER_MINUTE)
+    let patient: u64 = 0
+    for p in t.people { if p.walking == 1 && p.place != p.home { patient += 1 } }
+    assert patient > 10
+    let _ = t.run(490 * TICKS_PER_MINUTE, 660 * TICKS_PER_MINUTE)
     let given_up: u64 = 0
     let waiting: u64 = 0
     let before: Vec<Person> = t.people.clone()
