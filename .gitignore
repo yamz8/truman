@@ -8,3 +8,4 @@
 *.obj
 /tinycity
 web/city.wasm
+dist/
