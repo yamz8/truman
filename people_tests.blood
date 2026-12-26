@@ -283,3 +283,19 @@ test "a town with nowhere to go still feeds its people" {
     }
     assert bad == 0
 }
+
+test "who comes to work hours too early waits there, and who comes when it is over leaves" {
+    let t: Town = Town.new(7, 2)
+    let work: i32 = all_of(t.buildings, KIND_WORK)[0]
+    t.people[0].place = work
+    t.people[0].work = work
+    t.people[0].doing = DO_WORK
+    t.people[0].starts = 7 * HOUR
+    t.people[0].ends = 15 * HOUR
+    let early: i32 = TICKS_PER_DAY + 3 * HOUR
+    start_on(mut t.people, 0, t.streets, t.buildings, t.dist, t.nodes.len(), early)
+    assert t.people[0].until > TICKS_PER_DAY + 7 * HOUR
+    let late: i32 = TICKS_PER_DAY + 15 * HOUR
+    start_on(mut t.people, 0, t.streets, t.buildings, t.dist, t.nodes.len(), late)
+    assert t.people[0].until == late
+}
