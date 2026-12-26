@@ -78,6 +78,14 @@ priv fn place_on_map(mut p: Person, nodes: [Node], streets: [Street]) {
     }
 }
 
+/// `p`, who is at crossing `node`, leaves it by street `onto`.
+priv fn turn_into(mut p: Person, onto: i32, node: i32, mut streets: [Street]) {
+    streets[p.street.to_u64()].load -= 1
+    streets[onto.to_u64()].load += 1
+    p.street = onto
+    p.along = if streets[onto.to_u64()].a == node { 0 } else { streets[onto.to_u64()].length }
+}
+
 /// Whether `p` stands at a crossing with no way on to where they are going.
 pub fn is_stopped(p: Person, streets: [Street], buildings: [Building], dist: [u16], nodes: u64) -> bool {
     if p.walking == 0 || p.ahead < 0 { return false }
@@ -121,10 +129,7 @@ pub fn walk(mut p: Person, pace: i32, nodes: [Node], mut streets: [Street], mut 
             p.ahead = other_end(streets[link.to_u64()], node)
             link
         }
-        streets[p.street.to_u64()].load -= 1
-        streets[onto.to_u64()].load += 1
-        p.street = onto
-        p.along = if streets[onto.to_u64()].a == node { 0 } else { streets[onto.to_u64()].length }
+        turn_into(mut p, onto, node, mut streets)
     }
     place_on_map(mut p, nodes, streets)
     false

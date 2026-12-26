@@ -206,7 +206,7 @@ test "the pulse of the town moves the way one would think" {
     let _ = t.run(0, tick)
     let calm: Pulse = pulse_of(t, tick)
     assert calm.cut_off == 0 && calm.waiting == 0 && calm.jobless > 0 && calm.commute > 10
-    set_streets(mut t, false, false)
+    set_bridges(mut t, false)
     let closed: Pulse = pulse_of(t, tick)
     let cut: i32 = 0
     for i in 0..1000 { if is_cut_off(t, i) { cut += 1 } }
@@ -217,7 +217,7 @@ test "the pulse of the town moves the way one would think" {
     assert stopped > 0 && stopped < cut
     let _ = t.run(tick + 3 * TICKS_PER_MINUTE, tick + HOUR)
     assert pulse_of(t, tick + HOUR).waiting == 0
-    set_streets(mut t, true, false)
+    set_bridges(mut t, true)
     let open: Pulse = pulse_of(t, tick + HOUR)
     assert open.cut_off == 0 && open.commute == calm.commute
     // Nobody has work any more, and then nowhere to buy bread.
@@ -234,40 +234,52 @@ test "the pulse of the town moves the way one would think" {
     assert pulse_of(t, later).hungry > pulse_of(normal, later).hungry
 }
 
-test "a thousand changes at random hours leave the town sound" {
-    let t: Town = Town.new(57, 200)
-    let rng: u32 = 4242
+test "a thousand changes at random hours leave the town sound, and nobody standing in the road" (seed: u64) {
+    let t: Town = Town.new(seed.to_u32() + 57, 200)
+    let rng: u32 = seed_stream(seed.to_u32(), 1)
     let tick: i32 = 0
     let made: i32 = 0
+    let roads: i32 = 0
+    let stood: Vec<i32> = Vec.filled(200, 0)
     while made < 1000 {
-        let pause: i32 = random_between(mut rng, 0, 40)
-        let _ = t.run(tick, tick + pause)
+        let pause: i32 = random_between(mut rng, 0, 5) * TICKS_PER_MINUTE
+        assert longest_stand(mut t, tick, tick + pause, mut stood) <= 15
         tick += pause
         let what: i32 = random_between(mut rng, 0, 100)
-        if what < 12 {
+        let (x, y) = (random_between(mut rng, 0, MAP_W), random_between(mut rng, 0, MAP_H))
+        if what < 10 {
             // Mostly bridges, as they matter most.
             let street: u64 = random_between(mut rng, 0, t.streets.len().to_i32()).to_u64()
-            if what < 8 { while t.streets[street].bridge == 0 { street = (street + 1) % t.streets.len() } }
-            set_open(mut t.streets, street, what % 2 == 0)
+            if what < 7 { while t.streets[street].bridge == 0 { street = (street + 1) % t.streets.len() } }
+            set_open(mut t.streets, street, what % 3 == 0)
             build_routes(t.nodes, t.streets, mut t.next, mut t.dist)
-        } else if what < 60 {
-            let which: i32 = random_between(mut rng, 0, t.buildings.len().to_i32())
-            if clear_it(mut t, which, tick).reason != POSSIBLE { continue }
+        } else if what < 40 {
+            // Off somewhere along a street, to either side.
+            let s: Street = t.streets[random_between(mut rng, 0, t.streets.len().to_i32()).to_u64()]
+            let a: Node = t.nodes[s.a.to_u64()]
+            let along: i32 = random_between(mut rng, 0, s.length / UNIT + 1)
+            let long: i32 = random_between(mut rng, 3, 25) * if what % 2 == 0 { 1 } else { -1 }
+            let level: bool = a.y == t.nodes[s.b.to_u64()].y
+            let (x0, y0) = (a.x / UNIT + if level { along } else { 0 }, a.y / UNIT + if level { 0 } else { along })
+            if lay(mut t, x0, y0, if level { x0 } else { x0 + long }, if level { y0 + long } else { y0 }).reason != POSSIBLE { continue }
+            roads += 1
+        } else if what < 70 {
+            if clear_it(mut t, random_between(mut rng, 0, t.buildings.len().to_i32()), tick).reason != POSSIBLE { continue }
         } else {
-            let (x, y) = (random_between(mut rng, 0, MAP_W), random_between(mut rng, 0, MAP_H))
-            let kind: i32 = random_between(mut rng, 0, 6)
             let count: u64 = t.buildings.len()
             t.buildings.push(Building {})
-            if build(mut t.tiles, t.nodes, mut t.streets, mut t.buildings, count, mut t.people, t.dist, x, y, kind, tick).reason != POSSIBLE {
+            if build(mut t.tiles, t.nodes, mut t.streets, mut t.buildings, count, mut t.people, t.dist, x, y, random_between(mut rng, 0, 6), tick).reason != POSSIBLE {
                 t.buildings.truncate(count)
                 continue
             }
         }
         made += 1
         assert is_sound(t)
+        assert made % 20 != 0 || fault(t) == ""
     }
+    assert roads > 10
     // Life goes on in what is left.
-    set_streets(mut t, true, true)
+    set_streets(mut t, true)
     let night: i32 = (tick / TICKS_PER_DAY + 2) * TICKS_PER_DAY + 3 * HOUR
     let _ = t.run(tick, night)
     assert is_sound(t)
