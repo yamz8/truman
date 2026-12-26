@@ -267,7 +267,7 @@ priv fn decide(mut people: [Person], mut memories: [Memory], events: [Event], i:
         }
         return
     }
-    if !cut && is_astray(people, i) && go(mut people, mut memories, events, i, base, DO_REST, nodes, mut streets, mut buildings, dist, tick) { return }
+    if !cut && event_end(events, place) < 0 && is_astray(people, i) && go(mut people, mut memories, events, i, base, DO_REST, nodes, mut streets, mut buildings, dist, tick) { return }
     if tick + slack >= plan.leave && plan.end - tick > HOUR + plan.start - plan.leave {
         if go(mut people, mut memories, events, i, people[i].work, duty, nodes, mut streets, mut buildings, dist, tick) { return }
     }
@@ -334,7 +334,7 @@ priv fn wish_of(people: [Person], events: [Event], i: u64, plan: Plans, free: i3
     // People drop in at the shop on their way sooner than they go out for it.
     let low: bool = supplies < if place == base { 300 } else { 500 }
     if low && age >= 18 && between(tick, 8, 21) && !someone_shops(people, i) {
-        let (shop, at_shop) = outing(people[i], people[i].shop, base, TREK, free, streets, buildings, dist, nodes, tick)
+        let (shop, at_shop) = outing(people[i], shop_today(events, people[i], streets, buildings, dist, nodes, tick), base, TREK, free, streets, buildings, dist, nodes, tick)
         if at_shop >= HOUR / 2 { return (DO_SHOP, shop) }
     }
     let out: i32 = std.num.min(free, curfew(people[i], tick))

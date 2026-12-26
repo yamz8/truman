@@ -235,6 +235,8 @@ test "a household eats from one cupboard, and what one of them buys is for all" 
 
 test "a town with nowhere to go still feeds its people" {
     let t: Town = Town.new(12, 60)
+    // Not even a festival.
+    for b in mut t.buildings { if b.kind == KIND_PARK { b.kind = KIND_GONE } }
     for p in mut t.people {
         p.work = -1
         p.shop = -1
@@ -280,7 +282,7 @@ test "nobody plans to get up at a time that has gone by, however long their way 
     }
 }
 
-test "the parks empty in the dark, small children are in by then, and nobody has coffee on a full stomach" {
+test "the parks empty in the dark but for a festival, small children are in by then, and nobody has coffee on a full stomach" {
     let t: Town = Town.new(21, 600)
     let parks: u64 = 0
     let children: u64 = 0
@@ -292,7 +294,7 @@ test "the parks empty in the dark, small children are in by then, and nobody has
         let clock: i32 = tick % TICKS_PER_DAY
         for p in t.people {
             let outside: bool = p.walking == 1 || p.place != p.home
-            if clock > DUSK + HOUR / 4 && p.walking == 0 && t.buildings[p.place.to_u64()].kind == KIND_PARK { parks += 1 }
+            if clock > DUSK + HOUR / 4 && p.walking == 0 && t.buildings[p.place.to_u64()].kind == KIND_PARK && event_end(t.events, p.place) < 0 { parks += 1 }
             if clock > 19 * HOUR && p.age < 12 && outside { children += 1 }
             if p.walking == 1 && p.doing == DO_EAT && p.place == p.cafe && p.food > 900 { coffees += 1 }
         }

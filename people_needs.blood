@@ -21,8 +21,12 @@ priv struct Change {
 pub fn asleep(p: Person, tick: i32) -> bool { p.walking == 0 && p.doing == DO_REST && p.until - tick > LONGEST_REST }
 
 /// What the last few minutes did to `p`.
-priv fn change_for(p: Person, tick: i32) -> Change {
+priv fn change_for(p: Person, events: [Event], tick: i32) -> Change {
     if p.walking == 1 { return Change { food: -5, energy: -6, joy: -1 } }
+    let event: i32 = event_of(events, p)
+    // There is something to eat on every corner of a festival, though not a meal.
+    if event == EVENT_FESTIVAL { return Change { food: 3, energy: -5, joy: 20 } }
+    if event == EVENT_MARKET { return Change { food: -2, energy: -5, joy: 6, supplies: 300 } }
     let home: bool = p.place == p.home
     if asleep(p, tick) { return if home { Change { food: -2, energy: 11, joy: 0 } } else { Change { food: -2, energy: 8, joy: -1 } } }
     if p.doing == DO_WORK { return Change { food: -5, energy: -5, joy: -3 } }
@@ -42,8 +46,8 @@ priv fn change_for(p: Person, tick: i32) -> Change {
 priv fn changed(need: i32, by: i32) -> i32 { std.num.clamp(need + by, 0, 1000) }
 
 /// Changes the needs of person `i` by what they have been doing for the last `TICKS_PER_CHANGE` ticks.
-priv fn change_needs(mut people: [Person], i: u64, tick: i32) {
-    let by: Change = change_for(people[i], tick)
+priv fn change_needs(mut people: [Person], events: [Event], i: u64, tick: i32) {
+    let by: Change = change_for(people[i], events, tick)
     people[i].food = changed(people[i].food, by.food)
     people[i].energy = changed(people[i].energy, by.energy)
     people[i].joy = changed(people[i].joy, by.joy)

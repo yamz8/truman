@@ -1,0 +1,230 @@
+namespace tinycity
+
+fn call(mut t: Town, kind: i32, place: i32, tick: i32) -> i32 { call_event(mut t.events, t.buildings, kind, place, tick) }
+
+/// The event of `kind` that is on now or was the last to begin.
+fn latest(t: Town, kind: i32) -> Event {
+    let last: Event = Event {}
+    for e in t.events { if e.kind == kind && e.state != TO_COME && (last.kind == EVENT_NONE || e.starts > last.starts) { last = e } }
+    last
+}
+
+fn count_wet(t: Town) -> i32 {
+    let wet: i32 = 0
+    for s in t.streets { wet += s.wet }
+    wet
+}
+
+/// How many people are in building `place`, or on the way there, for `doing`.
+fn drawn_to(t: Town, place: i32, doing: i32) -> i32 {
+    let many: i32 = 0
+    for p in t.people { if p.place == place && p.doing == doing { many += 1 } }
+    many
+}
+
+/// How many memories of `what` at `place` people have.
+fn recalled(t: Town, what: i32, place: i32) -> i32 {
+    let many: i32 = 0
+    for m in t.memories { if m.what == what && m.place == place { many += 1 } }
+    many
+}
+
+test "events come from the code alone: something in the first two days, a market each week and a flood now and then" (seed: u64) {
+    let t: Town = Town.new(seed.to_u32() + 60, 1)
+    let crowded: Town = Town.new(seed.to_u32() + 60, 30)
+    let floods: i32 = 0
+    let festivals: i32 = 0
+    let markets: Vec<i32> = []
+    let seen: Vec<i32> = []
+    for day: i32 in 0..56 {
+        let _ = t.run(day * TICKS_PER_DAY, (day + 1) * TICKS_PER_DAY)
+        for e in t.events {
+            if e.kind == EVENT_NONE || e.state == TO_COME || seen.contains(e.starts) { continue }
+            seen.push(e.starts)
+            // The morning's newspaper knows of it.
+            assert e.told <= e.starts && e.told % TICKS_PER_DAY < 6 * HOUR
+            if e.kind == EVENT_FLOOD { floods += 1 } else if e.kind == EVENT_FESTIVAL { festivals += 1 } else { markets.push(e.starts) }
+        }
+        if day == 1 { assert latest(t, EVENT_FESTIVAL).kind == EVENT_FESTIVAL }
+        if day != 13 { continue }
+        let _ = crowded.run(0, 14 * TICKS_PER_DAY)
+        for i in 0..t.events.len() { assert Event { guests: 0, ..t.events[i] } == Event { guests: 0, ..crowded.events[i] } }
+    }
+    assert markets.len() == 8
+    for i in 1..8 { assert markets[i] == markets[i - 1] + 7 * TICKS_PER_DAY }
+    assert floods >= 2 && floods <= 4
+    assert festivals >= 2 && festivals <= 9
+}
+
+test "a festival draws a crowd, which goes home happier and is in bed on time" {
+    let t: Town = Town.new(62, 1000)
+    let glad: i32 = 0
+    let before: i32 = 0
+    let guests: Vec<bool> = Vec.filled(1000, false)
+    let most: i32 = 0
+    let quarters: i32 = 0
+    let tick: i32 = 0
+    while latest(t, EVENT_FESTIVAL).state != OVER {
+        let _ = t.run(tick, tick + HOUR / 4)
+        tick += HOUR / 4
+        let party: Event = latest(t, EVENT_FESTIVAL)
+        if party.state != NOW { continue }
+        most = std.num.max(most, t.buildings[party.place.to_u64()].inside)
+        for i in 0..1000 {
+            let p: view Person = t.people[i]
+            if p.walking == 1 || p.place != party.place || p.doing != DO_PLAY { continue }
+            if !guests[i] { before += p.joy }
+            guests[i] = true
+            quarters += 1
+        }
+        if tick == party.ends { for i in 0..1000 { if guests[i] { glad += t.people[i].joy } } }
+    }
+    let party: Event = latest(t, EVENT_FESTIVAL)
+    // Everybody who was there is counted, and remembers it.
+    assert party.guests == recalled(t, MEM_FESTIVAL, party.place)
+    let many: i32 = 0
+    for i in 0..1000 {
+        if !guests[i] { continue }
+        many += 1
+        let knows: bool = false
+        for m in t.memories[i * MEMORIES..(i + 1) * MEMORIES] { if m.what == MEM_FESTIVAL && m.place == party.place { knows = true } }
+        assert knows
+    }
+    assert many > 100 && most > 70
+    // They stay for two hours or so.
+    assert quarters * 15 > many * 100
+    assert (glad - before) / many > 200
+    let night: i32 = (party.ends / TICKS_PER_DAY + 1) * TICKS_PER_DAY + 3 * HOUR
+    let _ = t.run(tick, night)
+    let abed: i32 = 0
+    for i in 0..1000 { if guests[i] && (asleep(t.people[i], night) || t.people[i].place == t.people[i].work) { abed += 1 } }
+    // One or two have to get up at this hour.
+    assert abed * 100 >= many * 95
+}
+
+test "on market day people near the market do their shopping there, and come home with full bags" {
+    let t: Town = Town.new(63, 1000)
+    let _ = t.run(0, 7 * TICKS_PER_DAY)
+    let place: i32 = latest(t, EVENT_MARKET).place
+    let starts: i32 = latest(t, EVENT_MARKET).starts + 7 * TICKS_PER_DAY
+    let _ = t.run(7 * TICKS_PER_DAY, starts)
+    let near: Vec<u64> = []
+    for i in 0..1000 {
+        // Nobody has anything left at home, so that everybody who has the time goes shopping.
+        t.people[i].supplies = 0
+        let home: Building = t.buildings[t.people[i].home.to_u64()]
+        if t.people[i].shop != place && way_length(home, t.buildings[place.to_u64()], t.streets, t.dist, t.nodes.len()) < 30 * UNIT { near.push(i) }
+    }
+    let shoppers: i32 = 0
+    let tick: i32 = starts
+    while tick < starts + 3 * HOUR {
+        let _ = t.run(tick, tick + HOUR / 10)
+        tick += HOUR / 10
+        for i in near {
+            if t.people[i].doing != DO_SHOP { continue }
+            assert t.people[i].place == place
+            shoppers += 1
+        }
+    }
+    assert shoppers > 50
+    let market: Event = latest(t, EVENT_MARKET)
+    assert market.starts == starts && market.guests > 50
+    let full: i32 = 0
+    for i in 0..1000 { for m in t.memories[i * MEMORIES..(i + 1) * MEMORIES] { if m.what == MEM_MARKET && m.tick >= starts && m.tick < tick - HOUR && t.people[i].supplies > 600 { full += 1 } } }
+    assert full > 30
+}
+
+test "a flood stands on bridges and nobody stays on them, some are cut off, and everybody is home the night after it" {
+    let parted: i32 = 0
+    for seed: u32 in 70..78 {
+        let t: Town = Town.new(seed, 300)
+        let called: i32 = (7 + seed.to_i32() % 5 * 2) * HOUR
+        let _ = t.run(0, called)
+        // The player has closed all bridges but the two that the river takes first.
+        let _ = wet_bridges(mut t.streets, seed, 1000)
+        for s in mut t.streets { if s.bridge == 1 && s.wet == 0 { s.open = 0 } }
+        let _ = wet_bridges(mut t.streets, seed, 0)
+        let was: Vec<Street> = t.streets.clone()
+        build_routes(t.nodes, t.streets, mut t.next, mut t.dist)
+        assert call(mut t, EVENT_FLOOD, -1, called) == POSSIBLE
+        assert call(mut t, EVENT_FLOOD, -1, called) == NOT_NOW
+        let most: i32 = 0
+        let since: i32 = called
+        let tick: i32 = called
+        while tick < called + CALLED_FLOOD {
+            let _ = t.run(tick, tick + HOUR / 10)
+            tick += HOUR / 10
+            if count_wet(t) > most {
+                most = count_wet(t)
+                since = tick
+            }
+            // Half an hour later nobody is left on a bridge.
+            if tick > since + HOUR / 2 { for s in t.streets { if s.wet == 1 { assert s.bridge == 1 && s.load == 0 } } }
+            if most == 2 && tick == since + 2 * HOUR { for i in 0..300 { if is_cut_off(t, i) { parted += 1 } } }
+        }
+        assert most == 1 || most == 2
+        assert count_wet(t) == 0
+        for i in 0..was.len() { assert t.streets[i].open == was[i].open }
+        let night: i32 = 2 * TICKS_PER_DAY + 3 * HOUR
+        let _ = t.run(tick, night)
+        assert counts_agree(t)
+        for p in t.people { assert p.place == p.home && p.walking == 0 || p.place == p.work }
+    }
+    assert parted > 50
+}
+
+test "a festival the player calls for begins soon and draws people at any hour of the day, and only one at a time" {
+    let t: Town = Town.new(64, 1000)
+    let noon: i32 = 12 * HOUR + 70
+    let _ = t.run(0, noon)
+    let parks: Vec<i32> = all_of(t.buildings, KIND_PARK)
+    let place: i32 = good_park(t.buildings, 2)
+    assert call(mut t, EVENT_FESTIVAL, all_of(t.buildings, KIND_HOME)[0], noon) == NO_PARK
+    assert call(mut t, EVENT_FESTIVAL, -1, noon) == NO_PARK
+    assert call(mut t, EVENT_FESTIVAL, t.buildings.len().to_i32(), noon) == NO_PARK
+    assert call(mut t, 7, place, noon) == NOT_NOW
+    assert call(mut t, EVENT_FESTIVAL, place, noon) == POSSIBLE
+    assert call(mut t, EVENT_FESTIVAL, parks[0], noon) == NOT_NOW
+    // Another kind of event can be at the same time.
+    assert call(mut t, EVENT_MARKET, parks[0], noon) == POSSIBLE
+    let _ = t.run(noon, noon + HOUR / 2)
+    let party: Event = latest(t, EVENT_FESTIVAL)
+    assert party.state == NOW && party.place == place
+    assert party.starts >= noon + HOUR / 4 && party.starts <= noon + HOUR / 2
+    let _ = t.run(noon + HOUR / 2, party.ends - HOUR)
+    assert drawn_to(t, place, DO_PLAY) > 25
+}
+
+test "when its park is cleared away a festival is over, and people there go on with their lives" {
+    let t: Town = Town.new(65, 1000)
+    let evening: i32 = 18 * HOUR
+    let _ = t.run(0, evening)
+    let place: i32 = all_of(t.buildings, KIND_PARK)[1]
+    let called: i32 = call(mut t, EVENT_FESTIVAL, place, evening)
+    assert called == POSSIBLE || called == NOT_NOW
+    let _ = t.run(evening, evening + 2 * HOUR)
+    let party: Event = latest(t, EVENT_FESTIVAL)
+    assert drawn_to(t, party.place, DO_PLAY) > 25
+    let _ = clear_it(mut t, party.place, evening + 2 * HOUR)
+    let _ = t.run(evening + 2 * HOUR, evening + 2 * HOUR + 1)
+    assert latest(t, EVENT_FESTIVAL).state == OVER && latest(t, EVENT_FESTIVAL).ends == evening + 2 * HOUR
+    let night: i32 = TICKS_PER_DAY + 3 * HOUR
+    let _ = t.run(evening + 2 * HOUR + 1, night)
+    assert counts_agree(t)
+    for p in t.people { assert p.place == p.home && p.walking == 0 || p.place == p.work }
+    // Without a single park there are no more of them, and nobody waits for one.
+    clear_all(mut t, KIND_PARK, night)
+    assert call(mut t, EVENT_FESTIVAL, party.place, night) == NO_PARK
+    let _ = t.run(night, 9 * TICKS_PER_DAY)
+    for e in t.events { assert e.kind == EVENT_NONE || e.kind == EVENT_FLOOD || e.state == OVER && e.ends <= night }
+}
+
+test "a new event takes the slot of the one that has been over the longest, and none that is still to come" {
+    let events: Vec<Event> = Vec.filled(MAX_EVENTS, Event { kind: EVENT_FLOOD, ends: 5000, state: OVER })
+    events[7].ends = 3000
+    let flood: Event = Event { kind: EVENT_FLOOD, starts: 90000, ends: 99000 }
+    assert enter(mut events, flood) == POSSIBLE
+    assert events[7] == flood
+    for e in mut events { e = Event { kind: EVENT_MARKET, starts: 80000, ends: 90000 } }
+    assert enter(mut events, flood) == NOT_NOW
+}

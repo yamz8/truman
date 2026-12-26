@@ -7,6 +7,7 @@ pub const TICKS_PER_CHANGE: i32 = 60
 /// The town through one tick: first what happens in it, then everybody. Returns how many are out walking.
 pub fn pass(mut people: [Person], mut memories: [Memory], mut events: [Event], tiles: [u8], nodes: [Node], mut streets: [Street], mut buildings: [Building], mut next: [u8], mut dist: [u16], seed: u32, tick: i32) -> u32 {
     if pass_events(mut events, tiles, nodes, mut streets, buildings, seed, tick) { build_routes(nodes, streets, mut next, mut dist) }
+    open_events(mut people, mut memories, mut events, tick)
     step(mut people, mut memories, mut events, nodes, mut streets, mut buildings, next, dist, tick)
 }
 
@@ -14,7 +15,7 @@ pub fn pass(mut people: [Person], mut memories: [Memory], mut events: [Event], t
 priv fn step(mut people: [Person], mut memories: [Memory], mut events: [Event], nodes: [Node], mut streets: [Street], mut buildings: [Building], next: [u8], dist: [u16], tick: i32) -> u32 {
     let due: u64 = (tick % TICKS_PER_CHANGE).to_u64()
     while due < people.len() {
-        change_needs(mut people, due, tick)
+        change_needs(mut people, events, due, tick)
         due += TICKS_PER_CHANGE.to_u64()
     }
     let walking: u32 = 0
