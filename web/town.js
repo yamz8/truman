@@ -231,7 +231,8 @@ export function layOut(city, seed, words, lettered) {
       const back = Math.min(1.05, long * 0.3)
       if (last >= 0) block(across(back, long - back, wide - 0.05), 0.1, 0.11, 0xb9525a, 0xb9525a, { fill: ROOF.closed })
       else patch(across(back, long - back, road), 0xb9525a, { fill: PATCH.closed })
-      for (const t of [back, long - back]) {
+      // On a very short one they would stand in each other.
+      for (const t of long < 1.7 ? [long / 2] : [back, long - back]) {
         for (const side of [-road, road]) beam(t - 0.09, t + 0.09, side, 0.06, 0.3, 0x5d6377, 0x474c5e)
         block(across(t - 0.07, t + 0.07, wide - 0.05), 0.2, 0.36, 0xd2322d, 0xb52a27, { fill: ROOF.stripes, ridge: level ? 1 : 0 })
         const [x, y] = level ? [x0 + t, y0] : [x0, y0 + t]

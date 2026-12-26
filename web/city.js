@@ -35,6 +35,9 @@ export async function load(bytes) {
   return e
 }
 
+// What a town is made of, for `save`. The route tables follow from the streets.
+const PARTS = ["tiles", "nodes", "streets", "buildings", "people", "counts"]
+
 export class City {
   #held = []
 
@@ -45,8 +48,9 @@ export class City {
     this.count = count
     this.tick = 0
     this.walking = 0
-    // Every change made to the town so far, for the link, and how many there were, to see that there is a new one.
+    // Every change made to the town so far and the tick it was made at, for the link.
     this.changes = []
+    this.times = []
     const seed = seedOf(code)
     this.at = {
       tiles: this.#reserve(MAP.w * MAP.h),
@@ -95,8 +99,12 @@ export class City {
   // Notes a change that was made, and gives back what it did.
   #done(...change) {
     const outcome = this.#answer(O)
-    if (outcome.reason === REASON.possible) this.changes.push(change)
+    if (outcome.reason === REASON.possible) this.#note(change)
     return outcome
+  }
+  #note(change) {
+    this.changes.push(change)
+    this.times.push(this.tick)
   }
 
   // Where a building of `kind` would stand around tile `x`, `y`: why it can't, and otherwise its lot in tiles and its door in units.
@@ -122,7 +130,7 @@ export class City {
   setOpen(street, open) {
     this.e.tc_set_open(this.at.streets, this.streetCount, street, open ? 1 : 0)
     this.findRoutes()
-    this.changes.push([open ? "open" : "close", street])
+    this.#note([open ? "open" : "close", street])
   }
   // Why no road can run from tile `x0`, `y0` to `x1`, `y1`, or `REASON.possible`.
   planRoad(x0, y0, x1, y1) {
@@ -136,6 +144,17 @@ export class City {
     ;[this.nodeCount, this.streetCount] = new Uint32Array(this.e.memory.buffer, at.counts, 2)
     this.findRoutes()
     return outcome
+  }
+  // The whole town as it is at this moment, to come back to with `restore`.
+  save() {
+    const { tick, walking, nodeCount, streetCount, buildingCount, changes } = this, sizes = new Map(this.#held)
+    return { is: { tick, walking, nodeCount, streetCount, buildingCount }, changes: changes.length, parts: PARTS.map(name => new Uint8Array(this.e.memory.buffer, this.at[name], sizes.get(this.at[name])).slice()) }
+  }
+  restore({ is, changes, parts }) {
+    Object.assign(this, is)
+    this.changes.length = this.times.length = changes
+    PARTS.forEach((name, i) => new Uint8Array(this.e.memory.buffer).set(parts[i], this.at[name]))
+    this.findRoutes()
   }
   // How the town is doing now, as `Pulse` in types.blood.
   pulse() {

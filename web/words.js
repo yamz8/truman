@@ -89,8 +89,23 @@ export class Words {
     this.#families()
     this.#homes = Int32Array.from({ length: city.count }, (_, i) => city.people[i * P.size + P.home])
     this.#left = new Int32Array(city.count).fill(-1)
+    // Who was in a building or on the way there when it was cleared, which one it was, and what `until` they had then.
+    this.turned = new Map()
     this.grow()
   }
+  // All the names as they are now, to come back to together with the town.
+  save() {
+    const { streets, bridges, buildings, like, addresses, plots, taken, turned } = this
+    return { ways: this.ways.save(), homes: this.#homes.slice(), left: this.#left.slice(), names: structuredClone({ streets, bridges, buildings, like, addresses, plots, taken, turned }) }
+  }
+  restore({ ways, homes, left, names }) {
+    this.ways.restore(ways)
+    this.#homes = homes
+    this.#left = left
+    Object.assign(this, names)
+  }
+  // The people in `ids` had to leave building `n`, or turn round on the way there, as it was cleared away.
+  turnOut(ids, n) { for (const i of ids) this.turned.set(i, { n, until: this.city.people[i * P.size + P.until] }) }
   // Names whatever is new since the last change, and notes who has moved.
   grow() {
     const { city, streets, bridges, buildings, ways } = this, b = city.buildings, s = city.streets, p = city.people
@@ -201,6 +216,7 @@ export class Words {
     const there = theirs ? `${name}’s` : this.buildings[place], moved = !home && place === this.#left[i], cut = !home && this.cutOff(i)
     const meal = hour >= 6 && hour < 10 ? "breakfast" : hour >= 11.5 && hour < 15 ? "lunch" : hour >= 17 && hour < 21 ? "dinner" : "", dish = meal || "a bite"
     const CUT = "The way home is cut.", MOVED = "They have just moved, and will leave soon."
+    const lost = this.turned.get(i), GONE = lost?.until === p[k + P.until] ? `${this.buildings[lost.n]} was cleared away.` : ""
     if (isStopped(this.city, i)) return { now: "Stuck at a crossing", why: home ? CUT : `The way to ${there} is cut.`, needs: [] }
     switch (p[k + P.doing]) {
       case DO.work: return { now: out ? "Walking to work" : "At work", why: p[k + P.ends] < p[k + P.starts] ? "It’s the night shift." : "It’s a working day.", needs: [] }
@@ -235,12 +251,12 @@ export class Words {
     }
     // Resting. Who can't go home stays with a friend, at work or wherever is open: see people_cut_off.blood.
     if (!home) {
-      if (out) return { now: `Going to stay at ${there}`, why: cut ? CUT : "The way home was cut.", needs: [] }
+      if (out) return { now: `Going to stay at ${there}`, why: GONE || (cut ? CUT : "The way home was cut."), needs: [] }
       const asleep = this.asleep(i)
       return { now: `${asleep ? "Asleep" : cut ? "Waiting" : "Still"} at ${there}`, why: cut ? CUT : !moved ? "The way home is open again." : asleep ? "They have just moved." : MOVED, needs: ["energy"] }
     }
     const tired = p[k + P.energy] < TIRED
-    if (out) return { now: "Walking home", why: tired ? "Tired out." : hour >= 21 || hour < 5 ? "It’s getting late." : "Done for now.", needs: [] }
+    if (out) return { now: "Walking home", why: GONE ? GONE : tired ? "Tired out." : hour >= 21 || hour < 5 ? "It’s getting late." : "Done for now.", needs: [] }
     if (this.asleep(i)) return { now: "Asleep", why: "", needs: ["energy"] }
     return { now: "Resting at home", why: tired ? "Tired out." : "Nowhere to be right now.", needs: ["energy"] }
   }

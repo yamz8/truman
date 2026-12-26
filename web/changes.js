@@ -1,85 +1,95 @@
-// Changes to the town: making one, what takes it back, what it did, and all of them written small in a link.
+// Changes to the town: making one, what it did, and all of them written small in a link.
 // A change is a list, as `city.changes` holds them: what to do, then the numbers for it.
-import { B, KIND, MAP, S } from "./city.js"
+import { B, KIND, MAP, P, S } from "./city.js"
 
 // In a link each change is a letter and numbers in base 36, with dots between them. A tile is one number.
+// After a _ comes how many ticks later than the one before it was made, or than the first midnight.
 const BUILD = { h: KIND.home, w: KIND.work, s: KIND.shop, f: KIND.cafe, l: KIND.school, p: KIND.park }
 const OTHER = { c: "close", o: "open", x: "clear", r: "road" }
 const letterOf = (letters, what) => Object.keys(letters).find(letter => letters[letter] === what)
 const tile = (x, y) => (y * MAP.w + x).toString(36)
+// No link needs more changes than this.
+const MOST = 1000
 const untile = n => [n % MAP.w, Math.floor(n / MAP.w)]
 
-export function pack(changes) {
-  return changes.map(([sort, ...at]) => sort === "build" ? letterOf(BUILD, at[2]) + tile(at[0], at[1])
-    : letterOf(OTHER, sort) + (sort === "road" ? `${tile(at[0], at[1])}-${tile(at[2], at[3])}` : at[0].toString(36))).join(".")
+export function pack({ changes, times }) {
+  return changes.map(([sort, ...at], i) => (sort === "build" ? letterOf(BUILD, at[2]) + tile(at[0], at[1])
+    : letterOf(OTHER, sort) + (sort === "road" ? `${tile(at[0], at[1])}-${tile(at[2], at[3])}` : at[0].toString(36))) + (times[i] > (times[i - 1] ?? 0) ? `_${(times[i] - (times[i - 1] ?? 0)).toString(36)}` : "")).join(".")
 }
-// Leaves out whatever it can't read. `make` turns down what this town can't do.
+// Gives each change and the tick to make it at. Leaves out whatever it can't read. `make` turns down what this town can't do.
 export function unpack(text) {
-  return text.split(".").flatMap(one => {
-    const [, letter, first, second] = /^([a-z])([0-9a-z]{1,4})(?:-([0-9a-z]{1,4}))?$/.exec(one) ?? [], n = parseInt(first, 36), road = OTHER[letter] === "road"
-    if (!letter || road !== (second !== undefined)) return []
-    if (letter in BUILD) return [["build", ...untile(n), BUILD[letter]]]
-    if (road) return [["road", ...untile(n), ...untile(parseInt(second, 36))]]
-    return letter in OTHER ? [[OTHER[letter], n]] : []
+  let time = 0
+  return text.split(".", MOST).flatMap(one => {
+    const [, letter, first, second, later = "0"] = /^([a-z])([0-9a-z]{1,4})(?:-([0-9a-z]{1,4}))?(?:_([0-9a-z]{1,5}))?$/.exec(one) ?? [], n = parseInt(first, 36), road = OTHER[letter] === "road"
+    if (!letter || road !== (second !== undefined) || !(letter in BUILD || letter in OTHER)) return []
+    time += parseInt(later, 36)
+    const change = letter in BUILD ? ["build", ...untile(n), BUILD[letter]] : road ? ["road", ...untile(n), ...untile(parseInt(second, 36))] : [OTHER[letter], n]
+    return [{ time, change }]
   })
 }
 
-// Makes a change and names what is new. Gives back what it did, the building it was about or -1, and the
-// change that takes it back, if one can, and whether a street got a name. Nothing comes back when the change makes no sense in this town.
+// Makes a change and names what is new. Gives back what it did, the building it was about or -1, and whether
+// a street got a name. Nothing comes back when the change makes no sense in this town.
 export function make(city, words, [sort, ...at]) {
   const inside = (x, y) => x >= 0 && y >= 0 && x < MAP.w && y < MAP.h
   const streets = words.streets.length
-  let outcome, about = -1, back = null
+  let outcome, about = -1, there = []
   if (sort === "close" || sort === "open") {
     const [s] = at, open = sort === "open"
     if (!(s < city.streetCount) || city.streets[s * S.size + S.open] === Number(open)) return null
     city.setOpen(s, open)
     outcome = { reason: 0, number: s, moved: 0, duties: 0, regulars: 0 }
-    back = [open ? "close" : "open", s]
   } else if (sort === "clear") {
-    const [n] = at, b = city.buildings.slice(n * B.size, (n + 1) * B.size)
-    if (!(n < city.buildingCount) || b[B.kind] === KIND.gone) return null
+    const [n] = at, p = city.people
+    if (!(n < city.buildingCount) || city.buildings[n * B.size + B.kind] === KIND.gone) return null
+    for (let i = 0; i < city.count; i++) if (p[i * P.size + P.place] === n) there.push(i)
     outcome = city.clear(n)
     about = n
-    back = ["build", b[B.x] + (b[B.w] - 1 >> 1), b[B.y] + (b[B.h] - 1 >> 1), b[B.kind]]
   } else if (sort === "build") {
     if (!inside(at[0], at[1])) return null
     outcome = city.build(...at)
     about = outcome.number
-    back = ["clear", outcome.number]
   } else {
     if (!inside(at[0], at[1]) || !inside(at[2], at[3])) return null
     outcome = city.buildRoad(...at)
   }
-  if (!outcome.reason) words.grow()
-  return { outcome, about, back, named: words.streets.length > streets }
+  if (!outcome.reason) {
+    words.grow()
+    words.turnOut(there, about)
+  }
+  return { outcome, about, named: words.streets.length > streets }
 }
 
 const many = (n, one, more) => `${n.toLocaleString("en")} ${n === 1 ? one : more}`
 export const people = n => many(n, "person", "people")
 
-// What a change did, in a sentence or two. `before` and `after` say how the town was doing.
-export function told([sort, ...at], { outcome, about, named }, city, words, before, after) {
-  const { moved, duties, regulars, number } = outcome, cut = after.cutOff - before.cutOff, longer = after.commute - before.commute
-  const ways = cut > 0 ? ` ${people(cut)} can’t get home.` : cut < 0 ? ` ${people(-cut)} can get home again.` : longer ? ` The way to work is ${many(Math.abs(longer), "minute", "minutes")} ${longer > 0 ? "longer" : "shorter"}.` : ""
-  if (sort === "close") return `Closed ${words.street(number)}.${ways}`
-  if (sort === "open") return `Opened ${words.street(number)}.${ways}`
-  if (sort === "road") {
-    // Its own pieces are the last ones. A road that runs on from the end of a street is more of that street.
-    let street = "", bridges = []
-    for (let s = number; s < city.streetCount; s++) if (words.bridges[s]) bridges.push(words.bridges[s]); else street ||= words.street(s)
-    const over = bridges.join(" and ")
-    return `${!street ? `Built ${over}` : named ? `Built ${street}${over && `, with ${over}`}` : `${street} goes on${over ? ` over ${over}` : " a little further"}`}.${ways}`
-  }
-  const name = words.building(about), kind = sort === "build" ? at[2] : words.plots[about].kind
-  if (sort === "clear") {
-    const idle = after.jobless - before.jobless
-    const lost = { [KIND.home]: moved && `${people(moved)} had to move.`, [KIND.work]: idle > 0 ? `${people(idle)} lost their work.` : duties && `${people(duties)} had to find other work.`, [KIND.school]: duties && `${people(duties)} had to find another school.` }[kind]
-    return `Cleared ${name} away. ${lost || regulars && `${people(regulars)} will go somewhere else.` || ""}`.trim()
-  }
-  if (kind === KIND.home) return `Built a home, ${name}. ${moved ? `${people(moved)} moved in.` : "Nobody lives there yet."}`
-  const have = place => regulars && `${many(regulars, "person has", "people have")} a new ${place}.`
-  const won = { [KIND.work]: duties && `${many(duties, "person works", "people work")} there now.`, [KIND.school]: duties && `${many(duties, "person learns", "people learn or work")} there now.`,
-    [KIND.shop]: have("shop"), [KIND.cafe]: have("café"), [KIND.park]: have("park") }[kind]
-  return `Built ${name}. ${won || ""}`.trim()
+// What was done, as in "you closed Heron Bridge".
+function did([sort, ...at], { outcome: { number }, about, named }, city, words) {
+  if (sort === "close" || sort === "open") return `${sort === "close" ? "closed" : "opened"} ${words.street(number)}`
+  if (sort === "clear") return `cleared ${words.building(about)} away`
+  if (sort === "build") return at[2] === KIND.home ? `built a home, ${words.building(about)}` : `built ${words.building(about)}`
+  // A road's own pieces are the last ones. One that runs on from the end of a street is more of that street.
+  let street = ""
+  const bridges = []
+  for (let s = number; s < city.streetCount; s++) if (words.bridges[s]) bridges.push(words.bridges[s]); else street ||= words.street(s)
+  const over = bridges.join(" and ")
+  return !street ? `built ${over}` : `${named ? "built" : "laid more of"} ${street}${over && `, with ${over}`}`
+}
+// What a change did, in a sentence or two, and in short. `before` and `after` say how the town was doing.
+export function told(change, made, city, words, before, after) {
+  const [sort] = change, short = did(change, made, city, words), { moved, duties, regulars } = made.outcome, cut = after.cutOff - before.cutOff, longer = after.commute - before.commute
+  const kind = made.about < 0 ? -1 : words.plots[made.about].kind, have = (place, n = regulars) => n && `${many(n, "person has", "people have")} ${place}.`
+  let more
+  if (made.about < 0) more = cut > 0 ? `${people(cut)} can’t get home.` : cut < 0 ? `${people(-cut)} can get home again.` : longer && `The way to work is ${many(Math.abs(longer), "minute", "minutes")} ${longer > 0 ? "longer" : "shorter"}.`
+  else if (sort === "clear") {
+    const idle = after.jobless - before.jobless, b = city.buildings
+    let last = true
+    for (let k = B.kind; k < b.length; k += B.size) if (b[k] === kind) last = false
+    if (kind === KIND.home) more = moved && `${people(moved)} had to move.`
+    else if (kind === KIND.work) more = idle > 0 ? `${people(idle)} lost their work.` : duties && `${people(duties)} had to find other work.`
+    else if (kind === KIND.school) more = last ? have("no school now", duties) : duties && `${people(duties)} had to find another school.`
+    else more = last ? have(`no ${{ [KIND.shop]: "shop", [KIND.cafe]: "café", [KIND.park]: "park" }[kind]} to go to now`) : regulars && `${people(regulars)} will go somewhere else.`
+  } else more = { [KIND.home]: moved ? `${people(moved)} moved in.` : "Nobody lives there yet.", [KIND.work]: duties && `${many(duties, "person works", "people work")} there now.`, [KIND.school]: duties && `${many(duties, "person learns", "people learn or work")} there now.`,
+    [KIND.shop]: have("a new shop"), [KIND.cafe]: have("a new café"), [KIND.park]: have("a new park") }[kind]
+  return { short, text: `${short[0].toUpperCase()}${short.slice(1)}.${more ? ` ${more}` : ""}` }
 }

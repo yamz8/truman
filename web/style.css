@@ -46,6 +46,7 @@ summary { cursor: pointer; white-space: nowrap; font-variant-numeric: tabular-nu
 :root[data-night] .dot { background: var(--n); }
 
 #tools { position: relative; padding: 11px 12px 12px; }
+#tools[inert] { opacity: .6; }
 #tools h2 { font: 600 14px/30px var(--sign); color: var(--pale); padding-left: 4px; }
 #kit { display: grid; grid-template-columns: repeat(12, 1fr); gap: 4px; margin-top: 5px; }
 #kit button { position: relative; grid-column: span 4; display: grid; justify-items: center; align-content: center; gap: 1px; min-height: 50px; padding: 4px 0 3px; background: var(--plate-deep); border: 1.5px solid #5d7db5; border-radius: 4px; font-size: 13px; line-height: 1.25; }
@@ -175,7 +176,7 @@ summary { cursor: pointer; white-space: nowrap; font-variant-numeric: tabular-nu
   #town { display: none; flex-wrap: wrap; gap: 8px; width: 100%; }
   #town.open { display: flex; }
   #town label { flex: 1; }
-  #note { bottom: calc(var(--dock, 130px) + 8px); width: max-content; max-width: calc(100% - 16px); white-space: normal; text-align: center; }
+  #note { bottom: calc(var(--free, 130px) + 8px); width: max-content; max-width: calc(100% - 16px); white-space: normal; text-align: center; }
   #hint { display: none; }
 }
 @media (max-width: 700px) {

@@ -19,6 +19,8 @@ export class Camera {
   middle = { x: 0, y: 0 }
   #middleGoal = { x: 0, y: 0 }
   #followed = null
+  // Whether the view stood still while the followed went on.
+  #behind = false
   #fitted = true
 
   get scale() { return 1 / this.span }
@@ -86,13 +88,16 @@ export class Camera {
   }
   stay() { this.#followed = null }
   // One frame on. `at` is where the followed is now: the view moves along with them exactly, and
-  // eases only what is left of the way there.
+  // eases only what is left of the way there. With null it waits, and later eases to where they are by then.
   step(seconds, at, still) {
     if (this.#followed && at) {
-      this.x += at[0] - this.goal.x
-      this.y += at[1] - this.goal.y
+      if (!this.#behind) {
+        this.x += at[0] - this.goal.x
+        this.y += at[1] - this.goal.y
+      }
       ;[this.goal.x, this.goal.y] = at
     }
+    this.#behind = !at
     const part = still ? 1 : 1 - Math.exp(-seconds * 9), { goal, middle } = this, to = this.#middleGoal
     this.x += (goal.x - this.x) * part
     this.y += (goal.y - this.y) * part

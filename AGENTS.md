@@ -32,7 +32,8 @@ A town in a browser tab whose people live their own days. Blood simulates it, pl
 - **Speed must not change what happens.** Running 16 ticks at once ends exactly like 16 frames of one tick.
 - A `priv` name still has to be unique among all files of the namespace.
 - The town can change while it runs. Numbers never move: a cleared building stays in its place as `KIND_GONE`, new ones go at the end, and nobody may be left living in, working at, visiting or walking to a building that's gone. After a change to the streets the page calls `findRoutes`.
-- The same changes at the same ticks give the same town, too.
+- The same changes at the same ticks give the same town, too. Links count on it: opening one lives the town again up to its `skip`, with every change at its own tick. `node bin/check.mjs` tests that.
+- Undo is a copy of the town and its names from before the change (`save` and `restore` in `city.js`, `words.js` and `ways.js`), so it goes back in time. Whatever new thing a town or its names keep has to be in those copies.
 - A name once given never changes. Streets are named by their tiles and not by their number, since a road can split one, and what a change adds gets its name after all the others.
 - Blood has no global variables. The page owns the arrays and lends them to every call; anything that lasts goes in a struct in one of them.
 - Streets are straight, level or upright, a whole number of tiles long, and run from their west or north end. People stay on them, and are at a door when they arrive.
@@ -47,4 +48,4 @@ A town in a browser tab whose people live their own days. Blood simulates it, pl
 omarchy agent look page "http://127.0.0.1:PORT/#code=tiny-city&people=1000&skip=4900" --size 1400x900 --after 1500 --out /path/shot.png
 ```
 
-Serve `web/` yourself with `python3 -m http.server PORT --bind 127.0.0.1` on a port of your own, and stop it when you finish. The link takes `code`, `people`, `speed`, `skip`, `person`, `building`, `changes` and `stats=1`, which shows frame times. `changes=c3l.h6xm.xg3.r4i3-4ia` closes, builds, clears and lays a road before the first tick, in that order: a letter and numbers in base 36, as `changes.js` explains. `skip` is the tick to start at: 4900 is 8:10 on Monday, 12600 is 21:00, 18900 is the Tuesday rush hour.
+Serve `web/` yourself with `python3 -m http.server PORT --bind 127.0.0.1` on a port of your own, and stop it when you finish. The link takes `code`, `people`, `speed`, `skip`, `person`, `building`, `changes` and `stats=1`, which shows frame times. `changes=c3l_1a4.h6xm_a.xg3.r4i3-4ia` closes, builds, clears and lays a road, in that order: a letter and numbers in base 36, with how many ticks later than the one before after the `_`, as `changes.js` explains. `skip` is the tick to start at: 4900 is 8:10 on Monday, 12600 is 21:00, 18900 is the Tuesday rush hour.

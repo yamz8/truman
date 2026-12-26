@@ -2,7 +2,7 @@
 import { B, KIND, MAP, N, P, REASON, S, TILE } from "./city.js"
 import { make, people, told } from "./changes.js"
 import { KIND_ICON } from "./panel.js"
-import { KIND_NAME } from "./words.js"
+import { clock, KIND_NAME, weekday } from "./words.js"
 
 const built = (kind, id, key, name, about, how) => ({ id, kind, key, name, about, how: `Press where ${how} should stand.`, icon: KIND_ICON[kind] })
 // `key` is the key that takes a tool, and Escape puts it away again.
@@ -27,6 +27,8 @@ const NEARBY = 5
 const AROUND = Array.from({ length: (NEARBY * 2 + 1) ** 2 }, (_, i) => [i % (NEARBY * 2 + 1) - NEARBY, Math.floor(i / (NEARBY * 2 + 1)) - NEARBY]).filter(([x, y]) => Math.hypot(x, y) <= NEARBY).sort((a, b) => Math.hypot(...a) - Math.hypot(...b))
 // A second press this soon after a change was meant for the same one.
 const TWICE = 350
+// How much memory the towns to go back to may take, in bytes, and how many ticks the numbers show what a change did: an hour.
+const MEMORY = 1.2e8, HOUR = 600
 
 export class Tools {
   tool = TOOLS[0]
@@ -36,9 +38,10 @@ export class Tools {
   at = null
   // The tile a road starts from.
   start = null
+  // The town as it was before each change, to go back to, and what the change was.
   history = []
-  // How the town was doing before the last change.
-  before = null
+  // How the town was doing just before the last change and just after it, for as long as that is news.
+  #effect = null
   #last = -Infinity
   #still = null
 
@@ -47,11 +50,13 @@ export class Tools {
   constructor({ camera, painter, calm, say, update, changed, building }) {
     Object.assign(this, { camera, painter, calm, say, update, changed, building })
   }
-  // Another town: nothing is in hand, and nothing to undo but what came with its link.
-  open(city, words, history) {
-    Object.assign(this, { city, words, history, before: null })
+  // Another town: nothing is in hand, and nothing to undo.
+  open(city, words) {
+    Object.assign(this, { city, words, history: [], most: Math.max(3, Math.min(60, Math.floor(MEMORY / (city.count * 104 + 500000)))) })
+    this.#effect = null
     this.take("look")
   }
+  get effect() { return this.#effect && this.city.tick < this.#effect.until ? this.#effect : null }
   get inHand() { return this.tool !== TOOLS[0] }
   take(id) {
     this.tool = TOOLS.find(tool => tool.id === id)
@@ -82,18 +87,22 @@ export class Tools {
   point(sx, sy, by) {
     if (!this.inHand) return
     // After a change the mouse still rests on what it made. That is no wish for another one next to it.
-    if (this.#still && by === "mouse" && Math.hypot(sx - this.#still[0], sy - this.#still[1]) < 12) return
+    if (by === "mouse" && this.#rests(sx, sy)) return
     this.#still = null
     this.at = { sx, sy, by }
     const [x, y] = this.camera.toTown(sx, sy), reach = (by === "touch" ? 20 : 10) * this.camera.span, { id, kind } = this.tool
     this.#show(kind !== undefined ? this.#building(x, y, kind) : id === "close" ? this.#closing(x, y, reach) : id === "clear" ? this.#clearing(sx, sy, x, y, reach) : this.#road(x, y, reach))
   }
+  #rests(sx, sy) { return this.#still !== null && Math.hypot(sx - this.#still[0], sy - this.#still[1]) < 12 }
   // A press that stayed put. The mouse shows what will happen before it, a finger can't, so its first
   // tap shows it and the second does it.
   press(sx, sy, by) {
     if (by === "touch" && this.at?.by === by && this.plan?.change && this.#covers(sx, sy)) return this.act()
+    // Right after a change nothing is shown under the mouse, so the next press shows it and the one after does it.
+    const unseen = by === "mouse" && this.#rests(sx, sy)
+    this.#still = null
     this.point(sx, sy, by)
-    if (by !== "touch" || this.plan?.start) this.act()
+    if (unseen ? this.plan && !this.plan.change : by !== "touch" || this.plan?.start) this.act()
   }
   #covers(sx, sy) {
     const [x, y] = this.camera.toTown(sx, sy), reach = 12 * this.camera.span
@@ -110,7 +119,7 @@ export class Tools {
     this.start = this.next
     this.point(sx, sy, by)
   }
-  // The end of a drag. A road can't be undone, so one that a finger drew waits for a second tap.
+  // The end of a drag. A finger lies on what it draws, so its road waits for a second tap.
   release(by) {
     if (by === "touch" && this.plan?.change) return
     if (this.plan?.change) this.act()
@@ -130,32 +139,44 @@ export class Tools {
     } else if (plan.change) this.make(plan.change)
     else if (plan.text) this.say(plan.text)
   }
-  make(change, undoing = false) {
-    const { city, words, at } = this, before = city.pulse(), made = make(city, words, change)
+  make(change) {
+    const { city, words, at } = this, before = city.pulse(), made = this.repeat(change, true)
     if (!made || made.outcome.reason) return this.say(made ? WHY[made.outcome.reason] : "That can’t be done any more")
+    const after = city.pulse(), { text } = told(change, made, city, words, before, after)
+    this.#effect = { before, after, until: city.tick + HOUR }
     this.painter.changed(made.about, this.calm.matches)
-    this.before = before
-    if (!undoing) this.history.push({ ...made, streets: city.streetCount })
     this.start = null
     this.rest()
-    if (at?.by === "keys") this.point(at.sx, at.sy, "keys")
+    // What closes can open again, so that is shown at once.
+    if (at?.by === "keys" || at?.by === "mouse" && this.tool.id === "close") this.point(at.sx, at.sy, at.by)
     else if (at) this.#still = [at.sx, at.sy]
-    this.#last = undoing ? -Infinity : performance.now()
-    this.changed(change, made)
-    this.say(told(change, made, city, words, before, city.pulse()))
+    this.#last = performance.now()
+    this.changed()
+    this.say(text)
   }
+  // Makes a change without a word, as for a link. With `keep` it can be undone.
+  repeat(change, keep) {
+    const { city, words, history } = this, was = keep && { city: city.save(), words: words.save() }, made = make(city, words, change)
+    if (keep && made && !made.outcome.reason) {
+      const { tick } = city
+      history.push({ ...was, about: `Back to ${weekday(tick)} ${clock(tick)}, before you ${told(change, made, city, words, NOTHING, NOTHING).short}` })
+      if (history.length > this.most) history.shift()
+    }
+    return made
+  }
+  // Goes back to the moment before the last change: the same time, with everybody where they were.
   undo() {
     if (this.drop()) return
     const last = this.history.pop()
-    if (!last) return this.say("There’s nothing to undo")
-    if (!last.back) {
-      this.update()
-      return this.say(`A road can’t be undone yet.${this.history.length ? " Undo again for the change before it." : ""}`)
-    }
-    // A street that was cut in two since it was closed has more than one piece to open.
-    const [sort, n] = last.back
-    if (sort === "open") for (const piece of this.words.ways.pieces(n)) if (piece >= last.streets) make(this.city, this.words, [sort, piece])
-    this.make(last.back, true)
+    if (!last) return this.say(this.city.changes.length ? "That’s as far back as undo goes" : "There’s nothing to undo")
+    this.city.restore(last.city)
+    this.words.restore(last.words)
+    this.#effect = null
+    this.rest()
+    this.painter.show(this.city, this.words)
+    this.changed(true)
+    this.update()
+    this.say(last.about)
   }
 
   #tileAt(x, y) { return x < 0 || y < 0 || x >= MAP.w || y >= MAP.h ? -1 : this.city.tiles[y * MAP.w + x] }
@@ -276,6 +297,7 @@ export class Tools {
   }
 }
 
+const NOTHING = { cutOff: 0, commute: 0, jobless: 0 }
 // Why something can't be, by the city's reason for it.
 const WHY = { [REASON.offMap]: "That’s outside the town", [REASON.onWater]: "That’s the river", [REASON.taken]: "Something is here already", [REASON.noRoom]: "There’s no room for it",
   [REASON.tooMany]: "The town is as big as it can get", [REASON.lastHome]: "People have to live somewhere", [REASON.notARoad]: "It has to run straight from a street" }

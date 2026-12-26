@@ -4,7 +4,7 @@ import { Camera } from "./camera.js"
 import { Painter } from "./draw.js"
 import { daySky, lightAt } from "./light.js"
 import { DOING, hex, portrait } from "./look.js"
-import { make, pack, unpack } from "./changes.js"
+import { pack, unpack } from "./changes.js"
 import { Panel } from "./panel.js"
 import { Pulse } from "./pulse.js"
 import { Tools, TOOLS } from "./tools.js"
@@ -14,8 +14,14 @@ import { clock, weekday, Words } from "./words.js"
 const $ = id => document.getElementById(id)
 const map = $("map"), camera = new Camera(), still = matchMedia("(prefers-reduced-motion: reduce)")
 const MOST = 200000, FLOOR = 0.34
+// The latest a link can start, in ticks, and how much of a town's life it can catch up with, in ticks for each person.
+const LATEST = 28 * TICKS_PER_DAY, LIVES = 6e8
 let city, words, painter, panel, tools, pulse, wasm
 let speed = 1, before = 1, last = 0, owed = 0, picked = null, pointer = null, slow = 0, felt = 0
+// What a new town still has to live through: up to which tick, and the changes to make on the way.
+let ahead = null
+// Opens whoever or whatever the link names. It may be a building that is only built on the way.
+let wanted = () => {}
 const spent = { frames: 0, city: 0, draw: 0, since: 0 }
 
 const say = (id, text) => { if ($(id).textContent !== text) $(id).textContent = text }
@@ -35,31 +41,56 @@ function setSpeed(next) {
 }
 
 // The link names the town, what was changed in it, and whoever or whatever is open in the panel.
-function link() {
+// With changes, or when it's to be `exact`, it names the moment as well.
+function link(exact) {
   const params = new URLSearchParams({ code: city.code, people: city.count })
-  if (city.changes.length) params.set("changes", pack(city.changes))
+  if (city.changes.length) params.set("changes", pack(city))
+  if (city.changes.length || exact) params.set("skip", city.tick)
   if (picked) params.set(picked.sort, picked.number)
   history.replaceState(null, "", `#${params}`)
 }
-// A new town, with changes made to it before anybody gets up.
-function build(skip = 390 * 10, changes = []) {
-  const code = $("code").value.trim() || "tiny-city", count = Number($("people").value)
+const codeNow = () => $("code").value.trim() || "tiny-city"
+// A new town at tick `until`, when everybody has got up by default. `plan` has the changes to make on the way there, and when.
+function build(until = 390 * 10, plan = []) {
+  wanted = () => {}
+  const code = codeNow(), count = Number($("people").value)
   pick(null)
   city?.free()
   city = new City(wasm, code, count)
   words = new Words(city)
-  const history = []
-  for (const change of changes) {
-    const made = make(city, words, change)
-    if (made && !made.outcome.reason) history.push({ ...made, streets: city.streetCount })
-  }
-  city.run(skip)
+  tools.open(city, words)
+  // A life too long to wait for loses its first days. What was changed in them is changed at the start.
+  until = Math.max(until, plan.at(-1)?.time ?? 0)
+  const lost = Math.ceil(Math.max(0, until - Math.min(LATEST, LIVES / count)) / TICKS_PER_DAY) * TICKS_PER_DAY
+  ahead = { until: Math.max(0, until - lost), plan: plan.map(({ time, change }) => ({ time: Math.max(0, time - lost), change })) }
+  catchUp(400)
   painter.show(city, words)
-  tools.open(city, words, history)
   pulse.show(city.pulse(), null)
   owed = 0
   camera.fit()
+  busy()
+}
+// Lives on towards what is ahead for about `ms`, and gives back how many ticks that was. `show` gets the building each change was about.
+function catchUp(ms, show = () => {}) {
+  const end = performance.now() + ms, from = city.tick, step = Math.max(5, Math.min(100, Math.floor(1e6 / city.count)))
+  while (ahead && performance.now() < end) {
+    const next = ahead.plan[0], ticks = Math.min(step, (next?.time ?? ahead.until) - city.tick)
+    if (ticks > 0) city.run(ticks)
+    else if (next) {
+      ahead.plan.shift()
+      const made = tools.repeat(next.change, ahead.plan.length < tools.most)
+      if (made && !made.outcome.reason) show(made.about)
+    } else ahead = null
+  }
+  return city.tick - from
+}
+// While a town catches up its tools wait. When it's done, the link is for how it is now.
+function busy() {
+  $("tools").inert = ahead !== null
+  if (ahead) return note(`Catching up to ${weekday(ahead.until)} ${clock(ahead.until)}`)
+  wanted()
   link()
+  planned()
 }
 // Reads the link: at the start, and when somebody pastes another one over it.
 function open() {
@@ -68,12 +99,13 @@ function open() {
   $("code").value = params.get("code") || "tiny-city"
   if (![...$("people").options].some(o => Number(o.value) === people)) $("people").add(new Option(people.toLocaleString("en"), people))
   $("people").value = people
-  build(skip === null ? undefined : Math.max(0, Math.floor(Number(skip)) || 0), unpack(params.get("changes") ?? ""))
+  build(skip === null ? undefined : Math.min(LATEST, Math.max(0, Math.floor(Number(skip)) || 0)), unpack(params.get("changes") ?? ""))
   setSpeed([0, 1, 4, 16].includes(Number(params.get("speed") ?? 1)) ? Number(params.get("speed") ?? 1) : 1)
   layout(true)
   painter.measure = params.has("stats")
   $("stats").hidden = !painter.measure
-  for (const sort of ["person", "building"]) if (params.has(sort)) pick(sort, Number(params.get(sort)))
+  wanted = () => { for (const sort of ["person", "building"]) if (params.has(sort) && !picked) pick(sort, Number(params.get(sort))) }
+  wanted()
   layout(true)
 }
 
@@ -84,7 +116,7 @@ function whereIs(i) {
   return p[k + P.walking] || painter.isPark[p[k + P.place]] ? painter.spot(i, owed) : middleOf(p[k + P.place])
 }
 
-const isGone = n => city.buildings[n * B.size + B.kind] === KIND.gone
+const isGone = n => n >= city.buildingCount || city.buildings[n * B.size + B.kind] === KIND.gone
 
 // Opens a person or a building in the panel, or closes it. A building pressed on the map is in
 // view already; one opened from a name or a link is worth going to.
@@ -108,7 +140,8 @@ function pick(sort, number, go = true) {
   }
   for (const id of ["mark-home", "mark-goal", "mark-person"]) $(id).hidden = true
   slow = 0
-  if (city) { layout(); link() }
+  if (city) layout()
+  if (city && !ahead) link()
 }
 function inSight(x, y) {
   const [sx, sy] = camera.toScreen(x, y), { left, right, top, bottom } = camera.free
@@ -157,6 +190,7 @@ function layout(jump) {
     if (narrow()) free.bottom = topOf("panel")
     else free.right = $("panel").getBoundingClientRect().left
   }
+  style.setProperty("--free", `${Math.round(height - free.bottom)}px`)
   camera.resize(width, height, free, jump)
 }
 
@@ -220,18 +254,25 @@ function frame(now) {
   const passed = Math.min(now - last, 100)
   last = now
   owed += passed / 1000 * 60 * speed
-  const ticks = Math.floor(owed)
+  let ticks = Math.floor(owed)
   owed -= ticks
   const t0 = performance.now()
-  if (ticks) { city.run(ticks); painter.moved(ticks) }
+  if (ahead) {
+    // The days fly by until the town is where its link left it.
+    ticks = catchUp(40, about => painter.changed(about, true))
+    owed = 0
+    if (!ahead) busy()
+  } else if (ticks) city.run(ticks)
+  if (ticks) painter.moved(ticks)
   const t1 = performance.now()
-  camera.step(passed / 1000, picked?.sort === "person" ? whereIs(picked.number) : null, still.matches)
+  // Nobody can aim a tool at a town that moves along with somebody.
+  camera.step(passed / 1000, picked?.sort === "person" && !tools.inHand ? whereIs(picked.number) : null, still.matches)
   painter.draw(camera, owed, still.matches ? 0 : now / 1000, Math.min(devicePixelRatio, 2))
   const t2 = performance.now()
   marks()
   // The map can move under a mouse at rest, so what it names is looked up again too.
   if (now > slow) { slow = now + 200; refresh(); if (pointer) pointer.hover = true }
-  if (now > felt) { felt = now + 1500; pulse.show(city.pulse(), tools.before) }
+  if (now > felt) { felt = now + 1500; pulse.show(city.pulse(), tools.effect) }
   if (pointer?.hover) hover()
   else if (tools.at?.by === "keys") tools.point(camera.middle.x, camera.middle.y, "keys")
   spent.city += t1 - t0
@@ -288,12 +329,14 @@ function planned() {
   $("plan-do").hidden = !(close?.change || at?.by === "keys" && close?.start)
   if (close?.verb) say("plan-do", close.verb)
 }
-// The town is another one now: so is the link, and whoever is open may have moved or be gone.
-function changed() {
+// The town is another one now: so is the link, and whoever is open may have moved or be gone. After an undo it's `all` another one.
+function changed(all) {
   if (picked?.sort === "building" && isGone(picked.number)) pick(null)
+  else if (picked && all) panel.open(city, words, picked.sort, picked.number)
+  owed = 0
   slow = 0
   link()
-  pulse.show(city.pulse(), tools.before)
+  pulse.show(city.pulse(), tools.effect)
   felt = performance.now() + 1500
 }
 
@@ -387,15 +430,25 @@ function listen() {
   }, { passive: false })
 
   $("controls").addEventListener("submit", e => { e.preventDefault(); build(); layout() })
-  // More or fewer people move into the same town, changes and all.
-  $("people").addEventListener("change", () => build(undefined, city.changes))
+  // More or fewer people live in the same town up to the same moment, changes and all. With another code it's just another town.
+  let clicked = false
+  $("people").addEventListener("pointerdown", () => { clicked = true })
+  $("people").addEventListener("keydown", () => { clicked = false })
+  $("people").addEventListener("change", e => {
+    if (codeNow() === city.code) build(ahead?.until ?? city.tick, [...city.changes.map((change, i) => ({ change, time: city.times[i] })), ...ahead?.plan ?? []])
+    else build()
+    layout()
+    // The keys are for the map again, unless they are what chose here.
+    if (clicked) e.target.blur()
+  })
   $("random").addEventListener("click", () => {
     const any = from => from[Math.floor(Math.random() * from.length)].split(" ")[0].toLowerCase()
     $("code").value = `${any(words.streets)}-${any(words.streets)}-${Math.floor(Math.random() * 90 + 10)}`
     build()
   })
   $("copy").addEventListener("click", async () => {
-    link()
+    if (ahead) return note("One moment, the town is still catching up")
+    link(true)
     try { await navigator.clipboard.writeText(location.href); note("Link copied") } catch { note("Couldn’t copy. The link is in the address bar.") }
   })
   $("meet").addEventListener("click", meet)
@@ -421,9 +474,11 @@ function listen() {
 
   // Takes a tool. One that a key took points under the mouse, or at the middle of the map when no mouse is there.
   const take = (id, byKey) => {
+    if (ahead) return
     if (folded()) kit(true)
     tools.take(id)
-    if (byKey) again()
+    // From here on the keys are for the map, where Enter uses the tool.
+    if (byKey) { map.focus({ preventScroll: true }); again() }
   }
   const again = () => { if (pointer) pointer.hover = true; else if (tools.inHand && !matchMedia("(pointer: coarse)").matches) tools.point(camera.middle.x, camera.middle.y, "keys") }
 
@@ -433,7 +488,8 @@ function listen() {
     if (e.key === "Escape") return tools.drop() ? again() : tools.inHand ? tools.take("look") : pick(null)
     if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "z" && !e.target.matches("input, select")) {
       e.preventDefault()
-      return tools.undo()
+      if (!ahead) tools.undo()
+      return
     }
     if (e.ctrlKey || e.metaKey || e.altKey || e.target.matches("input, select")) return
     if (e.key === " ") {

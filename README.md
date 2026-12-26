@@ -14,9 +14,17 @@ At night the lamps come on, and most of the town goes home.
 
 ![The town at night, with lit windows and streets](pictures/night.webp)
 
+## Change it and see who it touches
+
+Close a bridge, lay a road, clear a building, or build a home, a workplace, a shop, a café, a school or a park. Then watch what people do about it. Close every bridge in the evening, and whoever is on the wrong side has dinner in a café, stays with a friend or sleeps at the office, until there is a way home again.
+
+![The town at night, with a panel about somebody who is asleep at work because the way home is cut](pictures/cut-off.webp)
+
+Undo takes the whole town back to the moment before your last change, with everybody where they were.
+
 ## Every word is a town
 
-Type any word as the city code and you get the town that belongs to it, with its own river, streets and people. The same word always gives the same town, on every computer, so a link is all it takes to show somebody yours.
+Type any word as the city code and you get the town that belongs to it, with its own river, streets and people. The same word always gives the same town, on every computer, so a link is all it takes to show somebody yours. The link holds your changes and when you made them, too, and whoever opens it gets your town at the moment you copied it.
 
 | Key | Action |
 | --- | --- |
