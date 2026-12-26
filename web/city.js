@@ -9,7 +9,7 @@ export const DO = { rest: 0, work: 1, learn: 2, shop: 3, eat: 4, play: 5, visit:
 const fields = (...names) => Object.freeze({ ...Object.fromEntries(names.map((n, i) => [n, i])), size: names.length })
 export const N = fields("x", "y", "north", "east", "south", "west")
 export const S = fields("a", "b", "length", "open", "bridge", "load", "wet")
-export const B = fields("x", "y", "w", "h", "kind", "height", "street", "along", "doorX", "doorY", "inside")
+export const B = fields("x", "y", "w", "h", "kind", "height", "street", "along", "doorX", "doorY", "inside", "built")
 export const P = fields("x", "y", "walking", "street", "along", "ahead", "place", "doing", "until", "home", "work", "shop", "cafe", "park",
   "friend", "age", "speed", "starts", "ends", "food", "energy", "joy", "supplies", "rng")
 // What a person remembers, `MEMORIES` slots each, and what happens in the town. types.blood says what the numbers mean.

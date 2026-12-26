@@ -77,7 +77,7 @@ pub struct Street {
 pub fn is_open(street: Street) -> bool { street.open == 1 && street.wet == 0 }
 
 /// A building or a park on its lot, in tiles. Its door is on `street`, `along` units from end `a`.
-/// `inside` counts the people in it now.
+/// `inside` counts the people in it now. `built` is the tick it was put up at, or 0 when it was there from the start.
 @repr(C)
 @derive(Copy, Eq, Show)
 pub struct Building {
@@ -92,6 +92,7 @@ pub struct Building {
     door_x: i32 = 0
     door_y: i32 = 0
     inside: i32 = 0
+    built: i32 = 0
 }
 
 /// One person. `place` is the building they're in, or walking to when `walking` is 1.
