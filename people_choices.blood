@@ -77,8 +77,13 @@ priv fn plans(people: [Person], i: u64, streets: [Street], buildings: [Building]
     if there < NO_TRIP { plan.leave = plan.start - there * busy / 4 - EARLY }
     let way: i32 = trip(p, p.home, p.work, streets, buildings, dist, nodes)
     let commute: i32 = if way < NO_TRIP { way * busy / 4 } else { NO_TRIP }
-    plan.rise = rises(p, today, commute)
-    if plan.rise <= tick { plan.rise = rises(p, today + 1, commute) }
+    // Who has a very long way to an early shift gets up for it the evening before.
+    let day: i32 = today
+    loop {
+        plan.rise = rises(p, day, commute)
+        if plan.rise > tick { break }
+        day += 1
+    }
     let sleep: i32 = if p.age < 12 { 10 * HOUR } else if p.age < 18 { 9 * HOUR } else { 7 * HOUR + HOUR / 2 }
     plan.bed = plan.rise - sleep
     plan

@@ -299,3 +299,17 @@ test "who comes to work hours too early waits there, and who comes when it is ov
     start_on(mut t.people, 0, t.streets, t.buildings, t.dist, t.nodes.len(), late)
     assert t.people[0].until == late
 }
+
+test "nobody plans to get up at a time that has gone by, however long their way to work" {
+    let t: Town = Town.new(7, 1)
+    t.people[0].work = all_of(t.buildings, KIND_WORK)[0]
+    t.people[0].starts = 5 * HOUR
+    t.people[0].ends = 13 * HOUR
+    // So slow that the way takes five hours.
+    let way: i32 = way_length(t.buildings[t.people[0].home.to_u64()], t.buildings[t.people[0].work.to_u64()], t.streets, t.dist, t.nodes.len())
+    t.people[0].speed = way * 5 / 4 / (5 * HOUR)
+    for hour: i32 in 0..7 * 24 {
+        let plan: Plans = plans(t.people, 0, t.streets, t.buildings, t.dist, t.nodes.len(), hour * HOUR)
+        assert plan.rise > hour * HOUR
+    }
+}
