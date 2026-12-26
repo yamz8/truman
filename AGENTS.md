@@ -6,7 +6,8 @@ A town in a browser tab whose people live their own days. Blood simulates it, pl
 
 - `types.blood`: the structs, arrays and constants everything shares. **The contract.**
 - `random.blood`, `routes.blood`: random numbers, and the shortest way between every two crossings.
-- `town.blood`: `generate` lays out the streets, the water and what stands along them.
+- `town.blood`: `generate` draws plans for a town until one is worth living in.
+- `town_river.blood`, `town_streets.blood`, `town_lots.blood`: the river and its bridges, the streets, and what stands along them.
 - `walk.blood`: `set_out` and `walk` move a person along the streets, and keep `load` and `inside` right.
 - `people.blood`: `step` and `checksum`: everyone through one tick.
 - `people_homes.blood`: `populate`: households, their homes, and the places each person goes to.
