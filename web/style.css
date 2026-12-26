@@ -17,6 +17,8 @@ ul { list-style: none; }
 
 #map { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
 #map.pointing { cursor: pointer; }
+#map.aiming { cursor: crosshair; }
+#map.barred { cursor: not-allowed; }
 #map.dragging { cursor: grabbing; }
 #map:focus-visible { outline: 3px solid var(--lamp); outline-offset: -3px; }
 
@@ -24,9 +26,14 @@ button, input, select { font: inherit; color: inherit; }
 button { cursor: pointer; touch-action: manipulation; }
 :focus-visible { outline: 3px solid var(--lamp); outline-offset: 2px; }
 
-header, #controls { position: fixed; background: var(--plate); box-shadow: inset 0 0 0 3px var(--plate), inset 0 0 0 4.5px var(--white), 0 2px 10px rgb(12 25 55 / .35); border-radius: 7px; }
+header, #controls, #tools { background: var(--plate); box-shadow: inset 0 0 0 3px var(--plate), inset 0 0 0 4.5px var(--white), 0 2px 10px rgb(12 25 55 / .35); border-radius: 7px; }
 
-header { top: 14px; left: 14px; width: 222px; padding: 13px 16px 12px; }
+#controls { position: fixed; }
+
+/* The clock and the tools share the left edge. Where the page is too low for both, they scroll. */
+#side { position: fixed; top: 0; left: 0; width: 250px; max-height: calc(100% - var(--dock, 90px) + 8px); padding: 14px; display: grid; gap: 10px; overflow: hidden auto; scrollbar-width: none; pointer-events: none; }
+#side > * { pointer-events: auto; }
+header { padding: 13px 16px 12px; }
 #day { font: 600 14px/1.2 var(--sign); color: var(--pale); min-height: 1.2em; }
 #time { font: 600 42px/1.05 var(--sign); font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
 #sky { position: relative; height: 8px; margin: 8px 0 9px; border-radius: 4px; }
@@ -38,6 +45,29 @@ summary { cursor: pointer; white-space: nowrap; font-variant-numeric: tabular-nu
 .dot { flex: none; width: 11px; height: 11px; border-radius: 50%; background: var(--c); border: 1.5px solid var(--white); }
 :root[data-night] .dot { background: var(--n); }
 
+#tools { position: relative; padding: 11px 12px 12px; }
+#tools h2 { font: 600 14px/30px var(--sign); color: var(--pale); padding-left: 4px; }
+#kit { display: grid; grid-template-columns: repeat(12, 1fr); gap: 4px; margin-top: 5px; }
+#kit button { position: relative; grid-column: span 4; display: grid; justify-items: center; align-content: center; gap: 1px; min-height: 50px; padding: 4px 0 3px; background: var(--plate-deep); border: 1.5px solid #5d7db5; border-radius: 4px; font-size: 13px; line-height: 1.25; }
+#kit button:nth-child(-n + 4) { grid-column: span 3; margin-bottom: 4px; }
+#kit svg { width: 22px; height: 22px; fill: var(--white); }
+#kit kbd { position: absolute; top: 2px; right: 4px; font: 11px/1.2 var(--sign); color: var(--pale); }
+#kit button:hover { background: #24509b; border-color: var(--white); }
+#kit button[aria-pressed=true] { background: var(--white); border-color: var(--white); color: var(--plate); font-weight: 600; }
+#kit button[aria-pressed=true] svg { fill: var(--plate); }
+#kit button[aria-pressed=true] kbd { color: var(--plate); }
+#kit button:focus-visible { z-index: 1; }
+#kit #undo { position: absolute; top: 11px; right: 12px; display: flex; align-items: center; gap: 4px; min-height: 30px; padding: 0 9px 0 6px; }
+#undo svg { width: 17px; height: 17px; }
+#undo kbd { display: none; }
+#undo[aria-disabled=true] { opacity: .5; }
+#pulse { margin: 9px 4px 0; font-size: 14px; font-variant-numeric: tabular-nums; }
+#pulse div { display: grid; grid-template-columns: 1fr auto 3.6em; align-items: baseline; line-height: 1.5; }
+#pulse dd { text-align: right; }
+.better { color: #a6ecac; }
+.worse { color: #ffb5a6; }
+.better, .worse { font-weight: 600; font-size: 13px; }
+
 #controls { left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; align-items: center; gap: 14px; padding: 11px 14px; white-space: nowrap; }
 #town { display: flex; align-items: center; gap: 14px; }
 #controls label { display: flex; align-items: center; gap: 7px; color: var(--pale); }
@@ -45,13 +75,13 @@ summary { cursor: pointer; white-space: nowrap; font-variant-numeric: tabular-nu
 #controls select { padding-right: 6px; }
 #controls input { width: 9.5em; cursor: text; }
 #controls button:hover { background: #24509b; border-color: var(--white); }
-#controls button[aria-pressed=true] { background: var(--white); border-color: var(--white); color: var(--plate); font-weight: 600; }
+#controls button[aria-pressed=true], #controls button[aria-expanded=true] { background: var(--white); border-color: var(--white); color: var(--plate); font-weight: 600; }
 .set { display: flex; }
 .set button { border-radius: 0 !important; margin-left: -1.5px; }
 .set button:first-child { border-radius: 4px 0 0 4px !important; margin-left: 0; }
 .set button:last-child { border-radius: 0 4px 4px 0 !important; }
 .set button:focus-visible { position: relative; z-index: 1; }
-#more { display: none; }
+#more, #change { display: none; }
 
 #panel { position: fixed; top: 14px; right: 14px; width: 330px; max-height: calc(100% - 110px); overflow: auto; background: var(--paper); color: var(--ink); border-radius: 7px; box-shadow: 0 3px 16px rgb(12 25 55 / .4); }
 .plate { position: sticky; top: 0; z-index: 1; display: flex; gap: 12px; align-items: center; padding: 14px 48px 14px 15px; min-height: 92px; background: var(--plate); color: var(--white); box-shadow: inset 0 0 0 3px var(--plate), inset 0 0 0 4.5px var(--white); border-radius: 7px 7px 0 0; }
@@ -89,6 +119,8 @@ summary { cursor: pointer; white-space: nowrap; font-variant-numeric: tabular-nu
 #marks { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
 .mark, #mark-person { position: absolute; top: 0; left: 0; will-change: transform; }
 .mark { pointer-events: auto; display: flex; align-items: center; gap: 5px; height: 30px; padding: 0 9px 0 6px; background: var(--plate); color: var(--white); border: 1.5px solid var(--white); border-radius: 15px; font-size: 13px; font-weight: 600; white-space: nowrap; box-shadow: 0 1px 6px rgb(12 25 55 / .5); }
+/* They lie on what a tool may want to reach. */
+.holding .mark { pointer-events: none; }
 .mark svg { width: 18px; height: 18px; fill: var(--white); }
 #mark-goal { background: var(--c); }
 #mark-person { width: 54px; height: 54px; border-radius: 50% 50% 50% 0; background: var(--white); box-shadow: 0 2px 9px rgb(12 25 55 / .55); padding: 3px; }
@@ -98,13 +130,21 @@ summary { cursor: pointer; white-space: nowrap; font-variant-numeric: tabular-nu
 #hint { top: 0; left: 0; }
 #note { left: 50%; bottom: 88px; translate: -50% 0; opacity: 0; transition: opacity .25s; }
 #note.on { opacity: 1; }
-#stats { position: fixed; left: 14px; bottom: 84px; padding: 4px 8px; background: var(--plate-deep); font-size: 13px; font-variant-numeric: tabular-nums; }
+#hint.no, #plan.no { background: #8a2419; }
+#plan { position: fixed; left: 50%; bottom: var(--dock, 88px); translate: -50% 0; display: flex; align-items: center; gap: 8px; min-height: 40px; max-width: calc(100% - 16px); padding: 4px 4px 4px 14px; background: var(--plate-deep); color: var(--white); border-radius: 5px; box-shadow: 0 2px 10px rgb(12 25 55 / .35); font-size: 15px; line-height: 1.3; }
+#plan button { flex: none; min-height: 34px; padding: 0 14px; border: 0; border-radius: 4px; background: none; }
+#plan button:hover { background: #24509b; }
+#plan #plan-do { background: var(--lamp); color: var(--plate-deep); font-weight: 600; }
+#plan #plan-shut { min-width: 34px; padding: 0; font-size: 21px; line-height: 1; }
+.holding #note { bottom: calc(var(--dock, 88px) + 48px); }
+#stats { position: fixed; right: 14px; bottom: 84px; padding: 4px 8px; background: var(--plate-deep); font-size: 13px; font-variant-numeric: tabular-nums; }
 
 @media (max-width: 1190px) {
   #controls { flex-wrap: wrap; justify-content: center; gap: 9px 12px; width: max-content; max-width: calc(100% - 20px); }
 }
 @media (max-width: 700px) {
-  header { top: 8px; left: 8px; width: auto; display: grid; grid-template-columns: auto auto; gap: 0 14px; align-items: center; padding: 10px 14px; }
+  #side { display: contents; }
+  header { position: fixed; top: 8px; left: 8px; display: grid; grid-template-columns: auto auto; gap: 0 14px; align-items: center; padding: 10px 14px; }
   #day { grid-area: 1 / 1; min-width: 5.6em; }
   #time { grid-area: 2 / 1; font-size: 30px; }
   #sky { grid-area: 1 / 2; margin: 0; width: 150px; }
@@ -114,8 +154,24 @@ summary { cursor: pointer; white-space: nowrap; font-variant-numeric: tabular-nu
   #controls input { font-size: 16px; flex: 1; width: 6em; min-width: 0; }
   #whole { font-size: 0; }
   #whole::after { content: "Fit"; font-size: 15px; }
-  #more { display: block; }
-  #meet { flex: 1; }
+  #more, #change { display: block; }
+  #meet, #change { flex: auto; }
+  #tools { display: none; position: fixed; left: 8px; right: 8px; bottom: var(--below, 130px); padding: 9px 10px 10px; }
+  #tools.open { display: block; }
+  #tools h2 { display: none; }
+  #kit { grid-template-columns: repeat(30, 1fr); margin: 7px 0 0; }
+  #kit button { grid-column: span 5; }
+  #kit button:nth-child(-n + 5), #kit #undo { grid-column: span 6; margin: 0; }
+  #kit #undo { position: relative; inset: auto; display: grid; gap: 1px; min-height: 50px; padding: 4px 0 3px; }
+  #undo svg { width: 22px; height: 22px; }
+  #pulse { display: grid; grid-template-columns: repeat(5, auto); justify-content: space-between; margin: 8px 6px 0; }
+  #pulse div { grid-template-columns: auto auto; justify-content: start; gap: 0 5px; line-height: 1.25; }
+  #pulse dt { grid-column: 1 / 3; font-size: 13px; color: var(--pale); }
+  #pulse dd { text-align: left; }
+  #plan { width: calc(100% - 16px); min-height: 48px; border-radius: 7px; }
+  #plan-text { flex: 1; }
+  #plan button { min-height: 40px; min-width: 40px; }
+  .holding #note { bottom: calc(var(--dock, 130px) + 56px); }
   #town { display: none; flex-wrap: wrap; gap: 8px; width: 100%; }
   #town.open { display: flex; }
   #town label { flex: 1; }
@@ -125,7 +181,19 @@ summary { cursor: pointer; white-space: nowrap; font-variant-numeric: tabular-nu
   .plate { min-height: 74px; padding: 10px 50px 10px 13px; }
   .plate .face { width: 50px; height: 50px; }
   .plate h2 { font-size: 19px; }
-  #note { bottom: calc(var(--dock, 130px) + 8px); }
+  #note { bottom: calc(var(--dock, 130px) + 8px); width: max-content; max-width: calc(100% - 16px); white-space: normal; text-align: center; }
   #hint { display: none; }
 }
+/* A phone on its side: the clock and the tools both fit above the buttons, and the rest scrolls. */
+@media (min-width: 701px) and (max-height: 480px) {
+  header { display: grid; grid-template-columns: auto auto; gap: 0 12px; align-items: center; padding: 8px 12px; }
+  #time { font-size: 26px; }
+  #sky { margin: 0; }
+  #tools { padding-top: 9px; }
+  #tools h2 { display: none; }
+  #kit { margin-top: 0; }
+  #kit #undo { position: static; }
+}
+/* No keys to show where there is no keyboard. */
+@media (hover: none) and (pointer: coarse) { #kit kbd { display: none; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

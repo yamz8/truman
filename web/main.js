@@ -1,18 +1,21 @@
 // Runs the city and joins the map, the panel and the controls.
-import { B, City, load, P, TICKS_PER_DAY } from "./city.js"
+import { B, City, KIND, load, P, TICKS_PER_DAY } from "./city.js"
 import { Camera } from "./camera.js"
 import { Painter } from "./draw.js"
 import { daySky, lightAt } from "./light.js"
 import { DOING, hex, portrait } from "./look.js"
+import { make, pack, unpack } from "./changes.js"
 import { Panel } from "./panel.js"
+import { Pulse } from "./pulse.js"
+import { Tools, TOOLS } from "./tools.js"
 import { wayAhead } from "./ways.js"
 import { clock, weekday, Words } from "./words.js"
 
 const $ = id => document.getElementById(id)
 const map = $("map"), camera = new Camera(), still = matchMedia("(prefers-reduced-motion: reduce)")
 const MOST = 200000, FLOOR = 0.34
-let city, words, painter, panel, wasm
-let speed = 1, before = 1, last = 0, owed = 0, picked = null, pointer = null, slow = 0
+let city, words, painter, panel, tools, pulse, wasm
+let speed = 1, before = 1, last = 0, owed = 0, picked = null, pointer = null, slow = 0, felt = 0
 const spent = { frames: 0, city: 0, draw: 0, since: 0 }
 
 const say = (id, text) => { if ($(id).textContent !== text) $(id).textContent = text }
@@ -21,7 +24,8 @@ function note(text) {
   say("note", text)
   $("note").classList.add("on")
   clearTimeout(hush)
-  hush = setTimeout(() => $("note").classList.remove("on"), 2600)
+  // Long enough to read it.
+  hush = setTimeout(() => $("note").classList.remove("on"), 1800 + text.length * 50)
 }
 
 function setSpeed(next) {
@@ -30,20 +34,29 @@ function setSpeed(next) {
   for (const b of document.querySelectorAll("[data-speed]")) b.setAttribute("aria-pressed", Number(b.dataset.speed) === speed)
 }
 
-// The link names the town, and whoever or whatever is open in the panel.
+// The link names the town, what was changed in it, and whoever or whatever is open in the panel.
 function link() {
   const params = new URLSearchParams({ code: city.code, people: city.count })
+  if (city.changes.length) params.set("changes", pack(city.changes))
   if (picked) params.set(picked.sort, picked.number)
   history.replaceState(null, "", `#${params}`)
 }
-function build(skip = 390 * 10) {
+// A new town, with changes made to it before anybody gets up.
+function build(skip = 390 * 10, changes = []) {
   const code = $("code").value.trim() || "tiny-city", count = Number($("people").value)
   pick(null)
   city?.free()
   city = new City(wasm, code, count)
-  city.run(skip)
   words = new Words(city)
+  const history = []
+  for (const change of changes) {
+    const made = make(city, words, change)
+    if (made && !made.outcome.reason) history.push({ ...made, streets: city.streetCount })
+  }
+  city.run(skip)
   painter.show(city, words)
+  tools.open(city, words, history)
+  pulse.show(city.pulse(), null)
   owed = 0
   camera.fit()
   link()
@@ -55,7 +68,7 @@ function open() {
   $("code").value = params.get("code") || "tiny-city"
   if (![...$("people").options].some(o => Number(o.value) === people)) $("people").add(new Option(people.toLocaleString("en"), people))
   $("people").value = people
-  build(skip === null ? undefined : Math.max(0, Math.floor(Number(skip)) || 0))
+  build(skip === null ? undefined : Math.max(0, Math.floor(Number(skip)) || 0), unpack(params.get("changes") ?? ""))
   setSpeed([0, 1, 4, 16].includes(Number(params.get("speed") ?? 1)) ? Number(params.get("speed") ?? 1) : 1)
   layout(true)
   painter.measure = params.has("stats")
@@ -71,11 +84,13 @@ function whereIs(i) {
   return p[k + P.walking] || painter.isPark[p[k + P.place]] ? painter.spot(i, owed) : middleOf(p[k + P.place])
 }
 
+const isGone = n => city.buildings[n * B.size + B.kind] === KIND.gone
+
 // Opens a person or a building in the panel, or closes it. A building pressed on the map is in
 // view already; one opened from a name or a link is worth going to.
 function pick(sort, number, go = true) {
-  const known = sort === "person" ? number >= 0 && number < city.count : sort === "building" && number >= 0 && number < city.buildingCount
-  picked = known && Number.isInteger(number) ? { sort, number } : null
+  const whole = Number.isInteger(number) && number >= 0, known = whole && (sort === "person" ? number < city.count : sort === "building" && number < city.buildingCount && !isGone(number))
+  picked = known ? { sort, number } : null
   if (!picked) {
     const had = $("panel").contains(document.activeElement)
     panel.close()
@@ -83,6 +98,8 @@ function pick(sort, number, go = true) {
     if (city) painter.mark([], 0, [])
     if (had) map.focus({ preventScroll: true })
   } else {
+    // A phone has room for one of them.
+    if (narrow()) kit(false)
     const moved = $("panel").contains(document.activeElement)
     panel.open(city, words, sort, number)
     if (moved) $("shut").focus({ preventScroll: true })
@@ -110,28 +127,50 @@ function meet() {
   pick("person", found)
 }
 
+const narrow = () => innerWidth <= 700
+// Takes the tools out or puts them away, on a phone. Elsewhere they are always there.
+function kit(out) {
+  if ($("tools").classList.contains("open") === out) return
+  $("tools").classList.toggle("open", out)
+  $("change").setAttribute("aria-expanded", out)
+  if (out) {
+    pick(null)
+    town(false)
+  } else tools.take("look")
+  layout()
+}
+function town(out) {
+  $("town").classList.toggle("open", out)
+  $("more").setAttribute("aria-expanded", out)
+}
+
 // Finds out which part of the screen the panels leave free.
 function layout(jump) {
-  const width = innerWidth, height = innerHeight, narrow = width <= 700, dock = $("controls").getBoundingClientRect(), side = $("panel").getBoundingClientRect()
-  document.documentElement.style.setProperty("--dock", `${Math.round(height - dock.top + 8)}px`)
-  const free = { left: 0, top: narrow ? document.querySelector("header").getBoundingClientRect().bottom : 0, right: width, bottom: dock.top }
+  const width = innerWidth, height = innerHeight, topOf = id => $(id).getBoundingClientRect().top, style = document.documentElement.style
+  let dock = topOf("controls")
+  style.setProperty("--below", `${Math.round(height - dock + 8)}px`)
+  if (narrow() && $("tools").classList.contains("open")) dock = topOf("tools")
+  style.setProperty("--dock", `${Math.round(height - dock + 8)}px`)
+  const free = { left: 0, top: narrow() ? document.querySelector("header").getBoundingClientRect().bottom : 0, right: width, bottom: dock }
   if (!$("panel").hidden) {
-    if (narrow) free.bottom = $("panel").getBoundingClientRect().top
-    else free.right = side.left
+    if (narrow()) free.bottom = topOf("panel")
+    else free.right = $("panel").getBoundingClientRect().left
   }
   camera.resize(width, height, free, jump)
 }
 
 // What lies under a point of the screen: a person first, then the tallest building there.
 function under(sx, sy, reach) {
-  const [x, y] = camera.toTown(sx, sy), i = painter.personAt(x, y, Math.max(reach * camera.span, 0.16))
-  if (i >= 0) return { sort: "person", number: i }
-  const b = city.buildings
-  let found = null, high = -1
+  const i = painter.personAt(...camera.toTown(sx, sy), Math.max(reach * camera.span, 0.16)), n = i < 0 ? buildingAt(sx, sy) : -1
+  return i >= 0 ? { sort: "person", number: i } : n >= 0 ? { sort: "building", number: n } : null
+}
+function buildingAt(sx, sy) {
+  const [x, y] = camera.toTown(sx, sy), b = city.buildings
+  let found = -1, high = -1
   for (let n = 0, k = 0; n < city.buildingCount; n++, k += B.size) for (const z of [0, b[k + B.height] * FLOOR]) {
     // A roof leans away from the middle of the view, so look where it would stand upright.
     const bx = camera.x + (x - camera.x) * (1 - z * camera.lean), by = camera.y + (y - camera.y) * (1 - z * camera.lean)
-    if (z > high && bx >= b[k + B.x] && bx < b[k + B.x] + b[k + B.w] && by >= b[k + B.y] && by < b[k + B.y] + b[k + B.h]) { found = { sort: "building", number: n }; high = z }
+    if (z > high && bx >= b[k + B.x] && bx < b[k + B.x] + b[k + B.w] && by >= b[k + B.y] && by < b[k + B.y] + b[k + B.h]) { found = n; high = z }
   }
   return found
 }
@@ -191,7 +230,9 @@ function frame(now) {
   marks()
   // The map can move under a mouse at rest, so what it names is looked up again too.
   if (now > slow) { slow = now + 200; refresh(); if (pointer) pointer.hover = true }
+  if (now > felt) { felt = now + 1500; pulse.show(city.pulse(), tools.before) }
   if (pointer?.hover) hover()
+  else if (tools.at?.by === "keys") tools.point(camera.middle.x, camera.middle.y, "keys")
   spent.city += t1 - t0
   spent.draw += t2 - t1
   spent.frames++
@@ -202,30 +243,76 @@ function frame(now) {
   requestAnimationFrame(frame)
 }
 
-// Names what the mouse rests on.
+// Names what the mouse rests on, or says what the tool in hand would do there.
 function hover() {
   pointer.hover = false
+  if (tools.inHand) {
+    tools.point(pointer.x, pointer.y, "mouse")
+    return hint(tools.plan?.text, tools.plan && !tools.plan.change && !tools.plan.start)
+  }
   const found = under(pointer.x, pointer.y, 9)
   map.classList.toggle("pointing", found !== null)
-  $("hint").hidden = !found
-  if (!found) return
-  say("hint", found.sort === "person" ? `${words.person(found.number)}: ${words.doing(found.number).now.toLowerCase()}` : words.building(found.number))
-  const w = $("hint").offsetWidth
-  $("hint").style.transform = `translate(${Math.min(innerWidth - w - 8, pointer.x + 14)}px, ${pointer.y > innerHeight - 60 ? pointer.y - 40 : pointer.y + 18}px)`
+  hint(found ? found.sort === "person" ? `${words.person(found.number)}: ${words.doing(found.number).now}` : words.building(found.number) : bridgeAt(...camera.toTown(pointer.x, pointer.y)))
+}
+function hint(text, no = false) {
+  $("hint").hidden = !text
+  if (!text) return
+  say("hint", text)
+  $("hint").classList.toggle("no", no)
+  // Below the mouse, and below the lot that a tool shows there, or above it near the end of the page.
+  const w = $("hint").offsetWidth, lot = tools.plan?.lot, corners = lot ? [camera.toScreen(lot[0], lot[1]), camera.toScreen(lot[2], lot[3])].map(([, y]) => y) : []
+  const low = Math.max(pointer.y + 8, ...corners) + 10, high = Math.min(pointer.y, ...corners) - 40
+  $("hint").style.transform = `translate(${Math.max(8, Math.min(innerWidth - w - 8, pointer.x + 14))}px, ${low > camera.free.bottom - 40 ? high : low}px)`
+}
+// Streets have their name on the road. A bridge tells its own when asked.
+function bridgeAt(x, y) {
+  return words.bridges.find((name, s) => { const [x0, y0, x1, y1] = words.ways.span(s); return name && x >= x0 && x < x1 + 1 && y >= y0 && y < y1 + 1 })
 }
 const unhover = () => { pointer = null; $("hint").hidden = true; map.classList.remove("pointing") }
+
+// Shows which tool is in hand and what it is about to do. The mouse has that beside it already.
+function planned() {
+  const { tool, plan, at, inHand } = tools, close = at && at.by !== "mouse" ? plan : null
+  for (const b of document.querySelectorAll("[data-tool]")) b.setAttribute("aria-pressed", b.dataset.tool === tool.id)
+  map.classList.toggle("aiming", inHand && Boolean(plan?.change || plan?.start))
+  map.classList.toggle("barred", inHand && Boolean(plan) && !plan.change && !plan.start)
+  const undo = tools.history.at(-1)
+  $("undo").setAttribute("aria-disabled", !undo)
+  document.body.classList.toggle("holding", inHand)
+  $("plan").hidden = !inHand
+  if (!inHand) return $("hint").hidden = true
+  if (at?.by !== "mouse") $("hint").hidden = true
+  say("plan-text", close?.text || tool.how)
+  $("plan").classList.toggle("no", Boolean(close) && !close.change && !close.start)
+  $("plan-do").hidden = !(close?.change || at?.by === "keys" && close?.start)
+  if (close?.verb) say("plan-do", close.verb)
+}
+// The town is another one now: so is the link, and whoever is open may have moved or be gone.
+function changed() {
+  if (picked?.sort === "building" && isGone(picked.number)) pick(null)
+  slow = 0
+  link()
+  pulse.show(city.pulse(), tools.before)
+  felt = performance.now() + 1500
+}
 
 function listen() {
   // One finger or the mouse drags the map, two fingers pinch it, and a press that stays put picks.
   const fingers = new Map()
-  let far = 0, first = null
+  // With a tool in hand that is the same, but for a road: a drag that starts on a street draws one.
+  let far = 0, first = null, draws = false, drawn = false
   const spread = () => { const [a, b] = [...fingers.values()]; return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, wide: Math.hypot(a.x - b.x, a.y - b.y) } }
   map.addEventListener("pointerdown", e => {
-    if (e.button) return
+    // The right and the middle button move the map whatever is in hand.
+    if (e.button > 2) return
     map.setPointerCapture(e.pointerId)
-    fingers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+    fingers.set(e.pointerId, { x: e.clientX, y: e.clientY, button: e.button })
+    draws = fingers.size === 1 && !e.button && tools.draws(e.clientX, e.clientY, e.pointerType)
     if (fingers.size === 1) far = 0
-    else far = Infinity
+    else {
+      far = Infinity
+      tools.drop()
+    }
   })
   map.addEventListener("pointermove", e => {
     const finger = fingers.get(e.pointerId)
@@ -237,6 +324,12 @@ function listen() {
     far += Math.hypot(dx, dy)
     // A hand that shakes a little still means to click.
     if (far < (e.pointerType === "mouse" ? 4 : 9)) return
+    if (draws) {
+      if (!drawn) { drawn = true; tools.draw(e.clientX, e.clientY, e.pointerType) }
+      else tools.point(e.clientX, e.clientY, e.pointerType)
+      if (e.pointerType === "mouse") { pointer = { x: e.clientX, y: e.clientY, hover: false }; hint(tools.plan?.text, !tools.plan?.change && !tools.plan?.start) }
+      return
+    }
     finger.x = e.clientX
     finger.y = e.clientY
     unhover()
@@ -249,9 +342,21 @@ function listen() {
     }
   })
   const lift = e => {
+    const finger = fingers.get(e.pointerId)
     if (!fingers.delete(e.pointerId)) return
     if (fingers.size) return
     map.classList.remove("dragging")
+    if (drawn) {
+      drawn = false
+      if (e.type === "pointerup") tools.release(e.pointerType)
+      else tools.drop()
+      return
+    }
+    if (finger.button) return
+    if (tools.inHand) {
+      if (e.type === "pointerup" && far < (e.pointerType === "mouse" ? 4 : 9)) tools.press(e.clientX, e.clientY, e.pointerType)
+      return
+    }
     if (e.type === "pointerup" && far < (e.pointerType === "mouse" ? 4 : 9)) {
       const again = first && e.timeStamp - first.time < 400 && Math.hypot(e.clientX - first.x, e.clientY - first.y) < 24
       if (again) {
@@ -268,7 +373,10 @@ function listen() {
   }
   map.addEventListener("pointerup", lift)
   map.addEventListener("pointercancel", lift)
-  map.addEventListener("pointerleave", unhover)
+  map.addEventListener("pointerleave", () => { unhover(); if (tools.at?.by === "mouse" && !tools.start) tools.rest() })
+  map.addEventListener("contextmenu", e => e.preventDefault())
+  // A finger that lets go while it moves would start a fling, and the next tap, on a button too, would only stop that.
+  map.addEventListener("touchmove", e => e.preventDefault(), { passive: false })
   map.addEventListener("wheel", e => {
     e.preventDefault()
     // A pinch on a touchpad arrives as a wheel with Control held, in much smaller steps.
@@ -278,7 +386,8 @@ function listen() {
   }, { passive: false })
 
   $("controls").addEventListener("submit", e => { e.preventDefault(); build(); layout() })
-  $("people").addEventListener("change", () => build())
+  // More or fewer people move into the same town, changes and all.
+  $("people").addEventListener("change", () => build(undefined, city.changes))
   $("random").addEventListener("click", () => {
     const any = from => from[Math.floor(Math.random() * from.length)].split(" ")[0].toLowerCase()
     $("code").value = `${any(words.streets)}-${any(words.streets)}-${Math.floor(Math.random() * 90 + 10)}`
@@ -293,19 +402,38 @@ function listen() {
   $("farther").addEventListener("click", () => camera.zoom(1 / 1.6))
   $("whole").addEventListener("click", () => camera.fit())
   $("more").addEventListener("click", () => {
-    const shown = $("town").classList.toggle("open")
-    $("more").setAttribute("aria-expanded", shown)
+    kit(false)
+    town(!$("town").classList.contains("open"))
     layout()
   })
+  $("change").addEventListener("click", () => kit(!$("tools").classList.contains("open")))
+  // A click has a count of presses, and Enter on a button none.
+  $("kit").addEventListener("click", e => { const id = e.target.closest("[data-tool]")?.dataset.tool; if (id) take(id, !e.detail) })
+  $("undo").addEventListener("click", () => tools.undo())
+  $("plan-do").addEventListener("click", () => tools.act())
+  $("plan-shut").addEventListener("click", () => { tools.take("look"); map.focus({ preventScroll: true }) })
   $("mark-home").addEventListener("click", () => pick("building", city.people[picked.number * P.size + P.home]))
   $("mark-goal").addEventListener("click", () => pick("building", city.people[picked.number * P.size + P.place]))
   for (const b of document.querySelectorAll("[data-speed]")) b.addEventListener("click", () => setSpeed(Number(b.dataset.speed)))
   // After a click with the mouse the keyboard goes back to the map, so that Space pauses instead of pressing the button again.
-  $("controls").addEventListener("click", e => { if (e.detail && e.target.closest("button")) e.target.closest("button").blur() })
+  for (const id of ["controls", "tools", "plan"]) $(id).addEventListener("click", e => { if (e.detail && e.target.closest("button")) e.target.closest("button").blur() })
+
+  // Takes a tool. One that a key took points under the mouse, or at the middle of the map when no mouse is there.
+  const take = (id, byKey) => {
+    if (narrow()) kit(true)
+    tools.take(id)
+    if (byKey) again()
+  }
+  const again = () => { if (pointer) pointer.hover = true; else if (tools.inHand && !matchMedia("(pointer: coarse)").matches) tools.point(camera.middle.x, camera.middle.y, "keys") }
 
   const step = { ArrowLeft: [1, 0], ArrowRight: [-1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }
   addEventListener("keydown", e => {
-    if (e.key === "Escape" && picked) return pick(null)
+    // Escape gives up the road that was begun, then puts the tool away, then closes the panel.
+    if (e.key === "Escape") return tools.drop() ? again() : tools.inHand ? tools.take("look") : pick(null)
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "z" && !e.target.matches("input, select")) {
+      e.preventDefault()
+      return tools.undo()
+    }
     if (e.ctrlKey || e.metaKey || e.altKey || e.target.matches("input, select")) return
     if (e.key === " ") {
       if (e.target.matches("button, summary")) return
@@ -316,6 +444,10 @@ function listen() {
     else if (e.key === "-") camera.zoom(1 / 1.5)
     else if (e.key === "0") camera.fit()
     else if (e.key === "m" || e.key === "M") meet()
+    else if (e.key === "Enter" && tools.inHand && !e.target.matches("button, summary")) {
+      if (!pointer) tools.point(camera.middle.x, camera.middle.y, "keys")
+      tools.act()
+    } else if (TOOLS.some(tool => tool.key === e.key.toLowerCase())) take(TOOLS.find(tool => tool.key === e.key.toLowerCase()).id, true)
     else if (step[e.key] && !e.target.closest("#panel")) { e.preventDefault(); camera.pan(step[e.key][0] * 130, step[e.key][1] * 130, true) }
   })
   addEventListener("resize", () => layout(true))
@@ -325,8 +457,16 @@ function listen() {
 try {
   painter = new Painter(map)
   panel = new Panel($("panel"), { pick, shut: () => pick(null), follow: toggleFollow })
+  pulse = new Pulse($("pulse"))
+  tools = new Tools({ camera, painter, calm: still, say: note, update: planned, changed, building: buildingAt })
+  const key = tool => tool.key === "Escape" ? "Esc" : tool.key.toUpperCase()
+  const button = ({ name, icon, about }, sign) => Object.assign(document.createElement("button"), { type: "button", title: `${about} (${sign})`, innerHTML: `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="${icon}"/></svg><span>${name}</span><kbd aria-hidden="true">${sign}</kbd>` })
+  $("kit").append(...TOOLS.map(tool => { const made = button(tool, key(tool)); made.dataset.tool = tool.id; return made }))
+  const undo = button({ name: "Undo", about: "Undo the last change", icon: "M9.500 4v4.500H14a6 6 0 0 1 0 12H7V18h7a3.500 3.500 0 0 0 0-7H9.500v4.500L3 9.750z" }, "Ctrl+Z")
+  undo.id = "undo"
+  $("kit").children[3].after(undo)
   $("sky").style.background = daySky()
-  $("out").open = innerWidth > 1000
+  $("out").open = innerWidth > 1000 && innerHeight > 700
   $("legend").append(...DOING.map(({ color, night, name }) => {
     const row = document.createElement("li"), dot = document.createElement("i")
     dot.className = "dot"

@@ -3,12 +3,15 @@ import { B, KIND, MAP, P, seedOf } from "./city.js"
 import { hash } from "./words.js"
 import { lightAt } from "./light.js"
 import { lookOf, SKIN } from "./look.js"
-import { FIELD, layOut, NAME } from "./town.js"
+import { FIELD, layOut, MAX_BUILDINGS, NAME, PATCH, RISING, SIZES } from "./town.js"
 import * as SHADERS from "./shaders.js"
 
 
 // How long the picture of the town may stand while the view does, in milliseconds.
 const REDRAW = 70
+// How long a building takes to go up or down, and its dust to settle, in milliseconds.
+const RISE = 700, SINK = 380, DUST = 1100
+const NOTHING_APART = { lots: new Set(), trees: new Set() }
 
 // The eight faces of a block, four corners each: x, y, the level and the face. See BLOCK in shaders.js.
 const ENDS = [[0, 0, 1, 0], [1, 0, 1, 1], [1, 1, 0, 1], [0, 1, 0, 0]]
@@ -27,6 +30,9 @@ export class Painter {
   #ticks = 0
   shown = 0
   walkers = new Uint32Array(7)
+  // What is going up or down now, and the dust in the air.
+  #moving = []
+  #puffs = []
   gpuMs = 0
 
   constructor(canvas) {
@@ -56,7 +62,7 @@ export class Painter {
       picture(gl, 0, gl.RGBA8, FIELD.w, FIELD.h, gl.RGBA, null, gl.LINEAR, gl.CLAMP_TO_EDGE),
       picture(gl, 1, gl.RGBA8, FIELD.w, FIELD.h, gl.RGBA, null, gl.LINEAR, gl.CLAMP_TO_EDGE),
       picture(gl, 2, gl.R8, 256, 256, gl.RED, noise, gl.LINEAR, gl.REPEAT),
-      picture(gl, 3, gl.R8, 2500, 1, gl.RED, null, gl.NEAREST, gl.CLAMP_TO_EDGE),
+      picture(gl, 3, gl.R8, MAX_BUILDINGS, 1, gl.RED, null, gl.NEAREST, gl.CLAMP_TO_EDGE),
     ]
     this.glowTarget = gl.createFramebuffer()
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.glowTarget)
@@ -71,20 +77,24 @@ export class Painter {
     this.gl = gl
   }
 
+  // Shows a new town, or one that the graphics chip forgot. After a change to it, `changed` is enough.
   show(city, words) {
     this.city = city
     this.words = words
-    const seed = seedOf(city.code), { gl } = this, town = this.town = layOut(city, seed, words, this.#letter(words.streets))
-    gl.activeTexture(gl.TEXTURE0)
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, FIELD.w, FIELD.h, gl.RGBA, gl.UNSIGNED_BYTE, town.field)
-    this.#layer("patches", town.patches, 2)
-    this.#layer("blocks", town.blocks, 3)
-    this.#layer("small", town.small, 3)
-    this.#layer("tops", town.tops, 2)
-    this.#layer("glows", town.glows, 2)
-    this.#layer("bulbs", town.bulbs, 2)
-    this.#layer("way", new Float32Array(0), 2)
-    const { count, people: p, buildings: b } = city
+    this.gl.deleteTexture(this.names)
+    this.names = null
+    this.lettered = []
+    this.#letter()
+    const seed = seedOf(city.code), town = this.town = layOut(city, seed, words, this.lettered)
+    this.#moving = []
+    this.#puffs = []
+    this.crowded = Math.max(4, city.count / city.buildingCount)
+    this.#ground([0, 0, FIELD.w, FIELD.h])
+    // This packs the town as well. Nothing has changed, but the first time takes twice as long as the next,
+    // and here nobody waits for it with a finger on the button.
+    this.changed(-1, true)
+    for (const name of ["way", "plan", "dust"]) this.#layer(name, new Float32Array(0), 2)
+    const { gl } = this, { count, people: p } = city
     this.#from = new Int32Array(count * 2)
     this.#to = new Int32Array(count * 2)
     this.#aside = new Float32Array(count * 2)
@@ -94,8 +104,6 @@ export class Painter {
     this.packed = new ArrayBuffer(count * 12)
     this.floats = new Float32Array(this.packed)
     this.words32 = new Uint32Array(this.packed)
-    // How many people a building lights all its windows for: those who belong there, or a good crowd.
-    const room = this.room = new Float32Array(city.buildingCount).fill(Math.max(4, count / city.buildingCount))
     for (let i = 0, k = 0; i < count; i++, k += P.size) {
       const look = lookOf(seed, i, p[k + P.age]), place = p[k + P.place]
       // Most keep to the pavement on their right, and a crowd fills the road as well.
@@ -105,11 +113,8 @@ export class Painter {
       this.#from[i * 2 + 1] = this.#to[i * 2 + 1] = p[k + 1]
       this.#aside[i * 2] = town.entries[place * 2] + this.#apart(i)
       this.#aside[i * 2 + 1] = town.entries[place * 2 + 1] + this.#apart(i)
-      room[p[k + P.home]] += 0.8
-      if (p[k + P.work] >= 0) room[p[k + P.work]] += 0.7
     }
-    this.isPark = Uint8Array.from({ length: city.buildingCount }, (_, n) => b[n * B.size + B.kind] === KIND.park)
-    this.lit = new Uint8Array(2500)
+    this.lit = new Uint8Array(MAX_BUILDINGS)
     this.litAt = this.drawnAt = -Infinity
     gl.bindVertexArray(this.crowd)
     gl.bindBuffer(gl.ARRAY_BUFFER, this.crowdBuffer)
@@ -120,6 +125,95 @@ export class Painter {
     gl.vertexAttribIPointer(1, 1, gl.UNSIGNED_INT, 12, 8)
     gl.vertexAttribDivisor(1, 1)
     gl.bindVertexArray(null)
+  }
+
+  // How many people each building lights all its windows for: those who belong there, or a good crowd.
+  #count() {
+    const { buildingCount, buildings: b, people: p, count } = this.city, room = this.room = new Float32Array(buildingCount).fill(this.crowded)
+    for (let i = 0, k = 0; i < count; i++, k += P.size) {
+      room[p[k + P.home]] += 0.8
+      if (p[k + P.work] >= 0) room[p[k + P.work]] += 0.7
+    }
+    this.isPark = Uint8Array.from({ length: buildingCount }, (_, n) => b[n * B.size + B.kind] === KIND.park)
+  }
+
+  // Shows what a change did to the town: building `n` came or went, or with -1 the streets are others.
+  // The rest stays as it lies, and so do the people. With `still` nothing moves on the way.
+  changed(n, still) {
+    this.#letter()
+    const { town } = this, was = town.lots[n], { come, gone, windows } = n < 0 ? town.pave() : town.raise(n), lot = town.lots[n], now = performance.now()
+    for (const window of windows) this.#ground(window)
+    this.#count()
+    // Cleared while it was still going up: it goes down from its full height, but only once.
+    if (was) this.#moving = this.#moving.filter(m => !m.lots?.has(n))
+    if (!still) {
+      const apart = { lots: new Set(was ? [] : [n]), trees: new Set(come) }
+      this.#moving.push({ since: now, lasts: RISE, up: true, ...apart, items: sort => [...was || !lot ? [] : lot[sort], ...sort === "tops" ? come.flatMap(tile => [...town.tree(tile)]) : []] },
+        { since: now, lasts: SINK, up: false, items: sort => [...was ? was[sort] : [], ...sort === "tops" ? gone : []] })
+      if (lot) this.#dust(was?.rect ?? lot.rect, was ? 1 : 0.6, now)
+    }
+    this.#pack()
+  }
+  // Dust all round a lot, `thick` from 0 to 1.
+  #dust([x0, y0, x1, y1], thick, since) {
+    const w = x1 - x0, h = y1 - y0, puffs = Math.round((w + h) * 2.5)
+    for (let i = 0; i < puffs; i++) {
+      const turn = i * 2.4, out = 0.3 + 0.7 * (i * 0.618 % 1), cx = (x0 + x1) / 2, cy = (y0 + y1) / 2
+      this.#puffs.push({ since: since + i % 4 * 40, x: cx + Math.cos(turn) * w * 0.5 * out, y: cy + Math.sin(turn) * h * 0.5 * out, dx: Math.cos(turn), dy: Math.sin(turn), wide: 0.5 + 0.5 * (i * 0.755 % 1), thick })
+    }
+  }
+  // Sends a part of the picture of the ground to the graphics chip.
+  #ground([x0, y0, x1, y1]) {
+    const { gl } = this
+    gl.activeTexture(gl.TEXTURE0)
+    gl.pixelStorei(gl.UNPACK_ROW_LENGTH, FIELD.w)
+    gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, x0)
+    gl.pixelStorei(gl.UNPACK_SKIP_ROWS, y0)
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, x0, y0, x1 - x0, y1 - y0, gl.RGBA, gl.UNSIGNED_BYTE, this.town.field)
+    for (const what of [gl.UNPACK_ROW_LENGTH, gl.UNPACK_SKIP_PIXELS, gl.UNPACK_SKIP_ROWS]) gl.pixelStorei(what, 0)
+  }
+  // Sends the whole town, with whatever is going up or down at the end of each list, where #move finds it.
+  #pack() {
+    const apart = this.#moving.length ? { lots: new Set(this.#moving.flatMap(m => [...m.lots ?? []])), trees: new Set(this.#moving.flatMap(m => [...m.trees ?? []])) } : NOTHING_APART
+    this.risen = {}
+    for (const [sort, size] of Object.entries(SIZES)) {
+      const rest = this.town.all(sort, apart), moving = RISING.has(sort) ? this.#moving.map(m => m.items(sort)) : [], all = new Float32Array(rest.length + moving.reduce((sum, m) => sum + m.length, 0))
+      all.set(rest)
+      this.risen[sort] = { at: rest.length, moving }
+      this.#layer(sort, all, size / 4)
+    }
+    this.tallest = this.town.tallest()
+    this.drawnAt = -Infinity
+  }
+  // Moves what goes up or down on to where it is by now.
+  #move(now) {
+    const { gl } = this, over = this.#moving.filter(m => now - m.since >= m.lasts)
+    if (over.length) {
+      this.#moving = this.#moving.filter(m => !over.includes(m))
+      this.#pack()
+    }
+    if (!this.#moving.length) return
+    for (const [sort, { at, moving }] of Object.entries(this.risen)) {
+      const all = []
+      moving.forEach((items, i) => {
+        const { since, lasts, up } = this.#moving[i], t = (now - since) / lasts, part = up ? 1 - (1 - t) ** 3 : 1 - t * t, size = SIZES[sort]
+        // How high a block starts and ends and how far its roof rises, or how wide and how high a tree is.
+        const grown = sort === "tops" ? [2, 3] : [4, 5, 6]
+        items.forEach((v, k) => all.push(grown.includes(k % size) ? v * part : v))
+      })
+      if (!all.length) continue
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.layers[sort].buffer)
+      gl.bufferSubData(gl.ARRAY_BUFFER, at * 4, new Float32Array(all))
+    }
+    this.drawnAt = -Infinity
+  }
+  #blow(now) {
+    if (!this.#puffs.length) return
+    this.#puffs = this.#puffs.filter(p => now - p.since < DUST)
+    this.#layer("dust", new Float32Array(this.#puffs.flatMap(({ since, x, y, dx, dy, wide, thick }) => {
+      const t = Math.max(0, now - since) / DUST, far = 0.9 * (1 - (1 - t) ** 2), r = wide * (0.35 + 0.9 * t)
+      return [x + dx * far - r, y + dy * far - r, x + dx * far + r, y + dy * far + r, 0xe6d9bd, thick * 0.6 * (1 - t) ** 1.5 * Math.min(1, t * 9), PATCH.dust, 0]
+    })), 2)
   }
 
   // Three pictures the size of the page. The town is drawn on `stage` with two samples to a pixel,
@@ -157,22 +251,33 @@ export class Painter {
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, to)
     gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, what, gl.NEAREST)
   }
-  // Letters the names of the streets, one above the other, and says how wide each came out.
-  #letter(names) {
-    const { gl } = this, page = new OffscreenCanvas(NAME.wide, NAME.high * Math.max(1, names.length)), g = page.getContext("2d", { willReadFrequently: true })
+  // Letters the names of the streets that have none on the picture yet, one above the other, and
+  // notes how wide each came out. There is room for some more, since a town can get new streets.
+  #letter() {
+    const { gl, lettered, words: { streets } } = this, most = Math.floor(gl.getParameter(gl.MAX_TEXTURE_SIZE) / NAME.high)
+    if (!this.names || streets.length > this.rows && this.rows < most) {
+      this.rows = Math.min(most, streets.length + 30)
+      gl.deleteTexture(this.names)
+      this.names = picture(gl, 4, gl.R8, NAME.wide, NAME.high * this.rows, gl.RED, new Uint8Array(NAME.wide * NAME.high * this.rows), gl.LINEAR, gl.CLAMP_TO_EDGE)
+      lettered.length = 0
+    }
+    const first = lettered.length, names = streets.slice(first, this.rows)
+    // The chip has no room for more: those streets do without their name on the road.
+    while (lettered.length < streets.length) lettered.push(0)
+    if (!names.length) return
+    const page = new OffscreenCanvas(NAME.wide, NAME.high * names.length), g = page.getContext("2d", { willReadFrequently: true })
     g.font = `600 ${NAME.high * 0.72}px "Avenir Next", Avenir, "Century Gothic", "Trebuchet MS", "Adwaita Sans", sans-serif`
     g.letterSpacing = "3px"
     g.textBaseline = "middle"
     g.fillStyle = "#fff"
-    const wide = names.map((name, i) => {
+    names.forEach((name, i) => {
       g.fillText(name.toUpperCase(), 2, (i + 0.54) * NAME.high, NAME.wide - 4)
-      return Math.min(NAME.wide, Math.ceil(g.measureText(name.toUpperCase()).width) + 4)
+      lettered[first + i] = Math.min(NAME.wide, Math.ceil(g.measureText(name.toUpperCase()).width) + 4)
     })
     const pixels = g.getImageData(0, 0, page.width, page.height).data, ink = new Uint8Array(page.width * page.height)
     for (let i = 0; i < ink.length; i++) ink[i] = pixels[i * 4 + 3]
-    gl.deleteTexture(this.names)
-    this.names = picture(gl, 4, gl.R8, page.width, page.height, gl.RED, ink, gl.LINEAR, gl.CLAMP_TO_EDGE)
-    return wide
+    gl.activeTexture(gl.TEXTURE4)
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, first * NAME.high, page.width, page.height, gl.RED, gl.UNSIGNED_BYTE, ink)
   }
   // A buffer of things to draw many of, each `size` groups of four numbers.
   #layer(name, items, size) {
@@ -212,10 +317,15 @@ export class Painter {
       out.push(Math.min(ax, bx) / unit - r, Math.min(ay, by) / unit - r, Math.max(ax, bx) / unit + r, Math.max(ay, by) / unit + r, color, bx < ax || by < ay ? -1 : 0, 8, color)
     }
     for (const n of lots) {
+      if (b[n * B.size + B.kind] === KIND.gone) continue
       const x = b[n * B.size + B.x], y = b[n * B.size + B.y]
       out.push(x - 0.08, y - 0.08, x + b[n * B.size + B.w] + 0.08, y + b[n * B.size + B.h] + 0.08, 0xffffff, 0.2, 9, 0)
     }
     this.#layer("way", new Float32Array(out), 2)
+  }
+  // Shows what a tool is about to do: areas in tiles, each with the colour of its rim and of the rest.
+  plan(areas) {
+    this.#layer("plan", new Float32Array(areas.flatMap(({ area, rim, fill, round = 0.15 }) => [...area, rim, round, PATCH.plan, fill])), 2)
   }
 
   // The city moved on by `ticks`. Drawing goes from where people were to where they are.
@@ -300,7 +410,7 @@ export class Painter {
       lit[n] = inside > 0 ? Math.round(255 * Math.min(1, 0.22 + 0.78 * inside / room[n] * (b[i + B.kind] === KIND.home ? asleep : 1))) : 0
     }
     gl.activeTexture(gl.TEXTURE3)
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 2500, 1, gl.RED, gl.UNSIGNED_BYTE, lit)
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, MAX_BUILDINGS, 1, gl.RED, gl.UNSIGNED_BYTE, lit)
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.glowTarget)
     gl.viewport(0, 0, FIELD.w, FIELD.h)
     gl.clearColor(0, 0, 0, 1)
@@ -321,10 +431,10 @@ export class Painter {
     this.#gather(part, [Math.min(corners[0][0], corners[1][0]) - margin, Math.min(corners[0][1], corners[1][1]) - margin, Math.max(corners[0][0], corners[1][0]) + margin, Math.max(corners[0][1], corners[1][1]) + margin])
 
     const [a, b, c, d] = camera.turn, kx = 2 * scale / width, ky = -2 * scale / height, { lean } = camera
-    const low = 1 - (this.town.tallest + 0.5) * lean, deep = -2 * low / (1 - low), dot = (city.count > 20000 ? 2.3 : city.count > 4000 ? 3.5 : 5) * density
+    const low = 1 - (this.tallest + 0.5) * lean, deep = -2 * low / (1 - low), dot = (city.count > 20000 ? 2.3 : city.count > 4000 ? 3.5 : 5) * density
     const view = [a * kx, b * ky, c * kx, d * ky, camera.x, camera.y, camera.middle.x / camera.width * 2 - 1, 1 - camera.middle.y / camera.height * 2]
     const moved = view.some((v, i) => Math.abs(v - frame[i]) > 1e-6)
-    frame.set([...view, lean, 0.999 - deep, deep, 1 / scale, ...light.sky, light.lamps, ...light.sun, seconds % 5000, ...light.toSun, scale,
+    frame.set([...view, lean, 0.999 - deep, deep, 1 / scale, ...light.sky, light.lamps, ...light.sun, seconds % 5000, ...light.toSun, density,
       ...light.cast, dot * Math.min(1.7, Math.max(1, scale / 14 / density) ** 0.5), light.lamps])
     gl.bufferSubData(gl.UNIFORM_BUFFER, 0, frame)
 
@@ -334,6 +444,8 @@ export class Painter {
     // are slow, so the town itself is drawn again only so often. While the view moves there is
     // nothing to keep, and the people go straight on the stage.
     const now = performance.now(), on = moved ? this.stage : this.now
+    this.#move(now)
+    this.#blow(now)
     if (moved || now - this.drawnAt > REDRAW) {
       this.#town(light, 1 / scale < 0.075, now)
       if (!moved) this.#copy(this.stage, this.kept, gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
@@ -354,7 +466,7 @@ export class Painter {
       gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, this.shown)
       gl.disable(gl.DEPTH_TEST)
     }
-    this.#paint("PATCH", "way")
+    for (const layer of ["dust", "signs", "way", "plan"]) this.#paint("PATCH", layer)
     this.#copy(on, null, gl.COLOR_BUFFER_BIT)
     if (query) { gl.endQuery(this.timer.TIME_ELAPSED_EXT); this.query = query }
     else if (this.query && gl.getQueryParameter(this.query, gl.QUERY_RESULT_AVAILABLE)) {

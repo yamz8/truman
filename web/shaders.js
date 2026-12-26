@@ -16,7 +16,7 @@ layout(std140) uniform Frame {
   vec4 lens;       // how much height leans out, two numbers for depth, and tiles to a pixel
   vec4 sky;        // the light in the shade, and how bright the lamps are
   vec4 sun;        // what the sun or moon adds, and the time in seconds
-  vec4 toSun;      // which way the sun is, and pixels to a tile
+  vec4 toSun;      // which way the sun is, and how many pixels the screen has to one of the page
   vec4 shadow;     // where the shadow of one tile of height falls, the smallest dot in pixels, and the night
 };
 uniform sampler2D field, glow, grain, litNow, names;
@@ -43,6 +43,8 @@ layout(location = 2) in vec4 c;
 const FRAGMENT = `${FRAME}
 out vec4 color;
 float edge(float inside) { return clamp(inside / lens.w + .5, 0., 1.); }
+// The stripes on the ground of a closed street. From far off they run together.
+vec3 barred(vec3 c, vec2 p) { return mix(c, vec3(.96, .88, .83), mix(smoothstep(-.06, .06, abs(fract((p.x + p.y) * 1.3) - .5) - .3), .4, smoothstep(.1, .25, lens.w))); }
 float hash(uvec2 v) { v = v * 1664525u + 1013904223u; v.x += v.y * 1664525u; v.y += v.x * 1664525u; v ^= v >> 16u; v.x += v.y * 1664525u; return float((v.x ^ (v.x >> 16u)) >> 8u) / 16777216.; }
 vec3 lightAt(vec2 p) { return sky.rgb + sun.rgb + lamplight(p); }
 // Deep and shallow water with slow glints, brighter where a lamp is near.
@@ -114,10 +116,12 @@ flat out vec3 one, two;
 flat out vec2 look;
 void main() {
   rect = a;
+  // A sign is never too small to see.
+  if (b.z == 12.) { vec2 mid = (a.xy + a.zw) * .5, r = max((a.zw - a.xy) * .5, lens.w * 7. * toSun.w); rect = vec4(mid - r, mid + r); }
   one = paint(b.x);
   two = paint(b.w);
   look = b.yz;
-  at = mix(a.xy - lens.w, a.zw + lens.w, QUAD[gl_VertexID]);
+  at = mix(rect.xy - lens.w, rect.zw + lens.w, QUAD[gl_VertexID]);
   gl_Position = project(at, 0.);
 }`, `${FRAGMENT}
 in vec2 at;
@@ -151,6 +155,9 @@ void main() {
     vec2 cell = floor(at * 5.5), f = fract(at * 5.5) - .5;
     float roll = hash(uvec2(ivec2(cell) + 4096));
     c = mix(c, roll < .15 ? vec3(1, .97, .9) : two, step(.25, fract(roll * 7.)) * smoothstep(.42, .3, length(f + (roll - .5) * .3)) * step(.12, inside));
+  } else if (fill == 3) {
+    c = barred(c, at);
+    alpha *= .72;
   } else if (fill == 8) {
     // The way to a door: dashes that move along it, in their own light.
     float t = fract((look.x < 0. ? along : -along) * 1.7 + sun.a * 1.1);
@@ -169,6 +176,25 @@ void main() {
     // A frame around the lot of something picked.
     alpha *= 1. - edge(inside - max(.07, lens.w * 2.5));
     color = vec4(c * alpha, alpha);
+    return;
+  } else if (fill == 11) {
+    // What a tool is about to do: a bright rim, and its colour laid thinly over what is there.
+    float rim = 1. - edge(inside - max(.055, lens.w * 2.2));
+    alpha *= mix(one == two ? 1. : .5, 1., rim);
+    color = vec4(mix(two, c, rim) * alpha, alpha);
+    return;
+  } else if (fill == 12) {
+    // No entry: a white bar on red, upright on the page whichever way the map is turned.
+    vec2 e = abs(turn.y != 0. ? p.yx : p) / half_;
+    float size = half_.x / lens.w;
+    alpha = edge((1. - length(p / half_)) * half_.x);
+    c = mix(c, two, max(clamp((length(p / half_) - .84) * size + .5, 0., 1.), clamp(min(.62 - e.x, .19 - e.y) * size + .5, 0., 1.)));
+    color = vec4(c * mix(1., .82, shadow.w) * alpha, alpha);
+    return;
+  } else if (fill == 13) {
+    // A puff of dust. The number for the corners says how thick it is.
+    alpha = look.x * smoothstep(1., .1, length(p / half_)) * (.75 + .5 * texture(grain, at * .5).r);
+    color = vec4(c * lightAt(at) * alpha, alpha);
     return;
   } else if (fill == 7) c *= 1. + .035 * near * sign(sin((at.x + at.y) * 5.5)) - .1 * edge(.05 - inside);
   color = vec4(c * lightAt(at) * alpha, alpha);
@@ -256,6 +282,7 @@ void main() {
     c *= .93 + .09 * hash(uvec2(ivec2(int(across) + 900, 3))) - .16 * close * smoothstep(.4, .5, abs(fract(across) - .5));
   } else if (fill == 4 || fill == 6) c = mix(c, vec3(1., .97, .91) * light, step(.5, fract((fill == 4 ? at.x : at.y) * 3.6)));
   else if (fill == 5) c *= .86 + .3 * texture(grain, at * 1.3).r;
+  else if (fill == 7) c = barred(base, at) * light;
   color = vec4(c, 1);
 }`]
 

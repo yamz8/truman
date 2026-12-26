@@ -21,8 +21,9 @@ A town in a browser tab whose people live their own days. Blood simulates it, pl
 - `testing.blood`: a whole town in memory, for tests. Each file's tests sit beside it in `*_tests.blood`.
 - `web/city.js`: loads the module and owns its arrays. The only JavaScript that knows how they are laid out.
 - `web/main.js`, `web/index.html`, `web/style.css`: the frame loop, the controls and the link. `web/camera.js` pans, zooms and follows.
-- `web/draw.js`, `web/shaders.js`, `web/town.js`, `web/light.js`: the picture, in WebGL2. `town.js` lays out what never moves; `light.js` is the time of day.
+- `web/draw.js`, `web/shaders.js`, `web/town.js`, `web/light.js`: the picture, in WebGL2. `town.js` lays out what stands still, each lot and street on its own, so a change lays out only what it touched; `light.js` is the time of day.
 - `web/words.js`, `web/look.js`, `web/panel.js`, `web/ways.js`: names, faces, the sentences about what somebody does, the panel, and the way they will walk. The sentences repeat rules of `people_choices.blood` and `people_needs.blood`; change them together.
+- `web/tools.js`, `web/changes.js`, `web/pulse.js`: the tools in the hand and what they would do, making a change and telling about it (and writing it in the link), and the numbers of how the town is doing.
 - Only `web/city.js` touches the module. The rest reads its arrays and never writes them.
 
 ## Rules
@@ -32,6 +33,7 @@ A town in a browser tab whose people live their own days. Blood simulates it, pl
 - A `priv` name still has to be unique among all files of the namespace.
 - The town can change while it runs. Numbers never move: a cleared building stays in its place as `KIND_GONE`, new ones go at the end, and nobody may be left living in, working at, visiting or walking to a building that's gone. After a change to the streets the page calls `findRoutes`.
 - The same changes at the same ticks give the same town, too.
+- A name once given never changes. Streets are named by their tiles and not by their number, since a road can split one, and what a change adds gets its name after all the others.
 - Blood has no global variables. The page owns the arrays and lends them to every call; anything that lasts goes in a struct in one of them.
 - Streets are straight, level or upright, a whole number of tiles long, and run from their west or north end. People stay on them, and are at a door when they arrive.
 - With 10,000 people a tick stays under 2 ms (`bin/check.mjs` fails above that), and drawing under 6 ms.
@@ -45,4 +47,4 @@ A town in a browser tab whose people live their own days. Blood simulates it, pl
 omarchy agent look page "http://127.0.0.1:PORT/#code=tiny-city&people=1000&skip=4900" --size 1400x900 --after 1500 --out /path/shot.png
 ```
 
-Serve `web/` yourself with `python3 -m http.server PORT --bind 127.0.0.1` on a port of your own, and stop it when you finish. The link takes `code`, `people`, `speed`, `skip`, `person`, `building` and `stats=1`, which shows frame times. `skip` is the tick to start at: 4900 is 8:10 on Monday, 12600 is 21:00, 18900 is the Tuesday rush hour.
+Serve `web/` yourself with `python3 -m http.server PORT --bind 127.0.0.1` on a port of your own, and stop it when you finish. The link takes `code`, `people`, `speed`, `skip`, `person`, `building`, `changes` and `stats=1`, which shows frame times. `changes=c3l.h6xm.xg3.r4i3-4ia` closes, builds, clears and lays a road before the first tick, in that order: a letter and numbers in base 36, as `changes.js` explains. `skip` is the tick to start at: 4900 is 8:10 on Monday, 12600 is 21:00, 18900 is the Tuesday rush hour.

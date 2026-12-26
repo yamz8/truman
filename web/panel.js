@@ -1,13 +1,13 @@
 // The panel beside the map: who somebody is and what they're up to, or what a building is and who is in it.
-import { B, KIND, P, TICKS_PER_DAY } from "./city.js"
+import { B, DO, KIND, P, TICKS_PER_DAY } from "./city.js"
 import { DOING, hex, portrait } from "./look.js"
 import { clock, KIND_NAME } from "./words.js"
-import { wayAhead } from "./ways.js"
+import { isStopped, wayAhead } from "./ways.js"
 
 const LISTED = 40
 const NEEDS = [["food", "Food"], ["energy", "Energy"], ["joy", "Joy"], ["supplies", "Supplies"]]
 const KIND_COLOR = { [KIND.home]: "#c7523f", [KIND.work]: "#5d74a8", [KIND.park]: "#3d8a4e", [KIND.shop]: "#b87908", [KIND.cafe]: "#c94a6c", [KIND.school]: "#7a5ab8" }
-const KIND_ICON = {
+export const KIND_ICON = {
   [KIND.home]: "M4 11.5 12 5l8 6.5V20h-5.5v-5h-5v5H4z", [KIND.work]: "M5 21V4h9v4h5v13h-5v-3h-3v3zM8 7v2h2V7zm0 4v2h2v-2zm6 0v2h2v-2zm-6 4v2h2v-2z",
   [KIND.park]: "M12 2a6 6 0 0 1 5.5 8.5A5 5 0 0 1 14 18h-1v4h-2v-4h-1a5 5 0 0 1-3.5-7.5A6 6 0 0 1 12 2z", [KIND.shop]: "M4 4h16l1 6a3 3 0 0 1-2 2.8V20H5v-7.2A3 3 0 0 1 3 10zm3 10v4h6v-4z",
   [KIND.cafe]: "M4 8h13v2h1a3.5 3.5 0 0 1 0 7h-1.5A5 5 0 0 1 12 20H9a5 5 0 0 1-5-5zm13 4v3h1a1.5 1.5 0 0 0 0-3zM8 3h2v3H8zm4 0h2v3h-2z", [KIND.school]: "M12 4 1 9l11 5 8-3.6V16h2V9zM5 13.5V17c2 3 12 3 14 0v-3.5l-7 3.2z",
@@ -67,8 +67,7 @@ export class Panel {
   }
 
   #person() {
-    const { words, number: i } = this, p = this.city.people, k = i * P.size, work = p[k + P.work], friend = p[k + P.friend]
-    const n = this.nodes = { face: face(""), now: el("span"), dot: el("i", { className: "dot" }), why: el("p", { className: "why" }), needs: {} }
+    const { words, number: i } = this, n = this.nodes = { face: face(""), now: el("span"), dot: el("i", { className: "dot" }), why: el("p", { className: "why" }), needs: {} }
     n.follow = el("button", { type: "button", className: "wide", onclick: () => this.follow() })
     const needs = el("div", { className: "needs" })
     for (const [need, name] of NEEDS) {
@@ -77,18 +76,32 @@ export class Panel {
       n.needs[need] = { label, bar, fill }
       needs.append(label, bar)
     }
-    const ties = el("dl", { className: "ties" }), tie = (name, link) => ties.append(el("dt", {}, name), el("dd", {}, link))
-    tie("Home", this.#link("building", p[k + P.home], words.building(p[k + P.home])))
+    n.ties = el("dl", { className: "ties" })
+    n.about = el("p")
+    return [this.#plate(n.face, words.person(i), n.about),
+      el("div", { className: "body" }, el("div", {}, el("p", { className: "now" }, n.dot, n.now), n.why), needs, n.ties, n.follow)]
+  }
+  // Where they live and work, and with whom. A change to the town can change all of it.
+  #tie() {
+    const { words, number: i, nodes: n } = this, p = this.city.people, k = i * P.size, home = p[k + P.home], work = p[k + P.work], friend = p[k + P.friend], others = words.household(i)
+    const known = [home, work, friend, words.hours(i), ...others].join()
+    if (n.known === known) return
+    n.known = known
+    // The focus goes along to whoever or whatever takes its place.
+    const at = [...n.ties.querySelectorAll("button")].indexOf(document.activeElement), rows = [], tie = (name, ...links) => rows.push(el("dt", {}, name), el("dd", {}, ...links))
+    tie("Home", this.#link("building", home, words.building(home)))
     if (work >= 0) tie(p[k + P.age] < 18 ? "School" : "Work", this.#link("building", work, words.building(work)))
-    if (words.hours(i)) ties.append(el("dt", {}, "Hours"), el("dd", {}, words.hours(i)))
+    if (words.hours(i)) tie("Hours", words.hours(i))
     if (friend >= 0 && friend !== i) tie("Friend", this.#link("person", friend, words.person(friend)))
-    const others = words.household(i)
-    if (others.length) ties.append(el("dt", {}, "Lives with"), el("dd", {}, ...others.map(j => this.#link("person", j, words.person(j)))))
-    return [this.#plate(n.face, words.person(i), el("p", {}, `${p[k + P.age]}, ${words.job(i)}`)),
-      el("div", { className: "body" }, el("div", {}, el("p", { className: "now" }, n.dot, n.now), n.why), needs, ties, n.follow)]
+    if (others.length) tie("Lives with", ...others.map(j => this.#link("person", j, words.person(j))))
+    n.ties.replaceChildren(...rows)
+    const buttons = n.ties.querySelectorAll("button")
+    if (at >= 0) buttons[Math.min(at, buttons.length - 1)].focus({ preventScroll: true })
+    say(n.about, `${p[k + P.age]}, ${words.job(i)}`)
   }
   #updatePerson(following) {
     const { nodes: n, number: i, city, words } = this, p = city.people, k = i * P.size, { now, why, needs } = words.doing(i), doing = p[k + P.doing]
+    this.#tie()
     say(n.now, now)
     say(n.why, [why, this.#then()].filter(Boolean).join(" "))
     n.dot.style.setProperty("--c", hex(DOING[doing].color))
@@ -112,10 +125,12 @@ export class Panel {
     const { city, words, number: i } = this, p = city.people, k = i * P.size, until = p[k + P.until]
     if (p[k + P.walking]) {
       const way = wayAhead(city, i)
-      return way ? `There by about ${clock(city.tick + way.length / p[k + P.speed])}.` : "There is no way through right now."
+      if (way) return `There by about ${clock(city.tick + way.length / p[k + P.speed])}.`
+      return isStopped(city, i) ? `Turns round at about ${clock(until)}.` : "There is no way through, so they stop at the next crossing."
     }
     if (until <= city.tick || until - city.tick > TICKS_PER_DAY) return ""
-    return words.asleep(i) ? `Gets up at about ${clock(until)}.` : `Until about ${clock(until)}.`
+    if (words.asleep(i)) return `Gets up at about ${clock(until)}.`
+    return p[k + P.doing] === DO.rest && words.cutOff(i) ? `Looks again at about ${clock(until)}.` : `Until about ${clock(until)}.`
   }
 
   #building() {
