@@ -78,8 +78,16 @@ priv fn place_on_map(mut p: Person, nodes: [Node], streets: [Street]) {
     }
 }
 
+/// Whether `p` stands at a crossing with no way on to where they are going.
+pub fn is_stopped(p: Person, streets: [Street], buildings: [Building], dist: [u16], nodes: u64) -> bool {
+    if p.walking == 0 || p.ahead < 0 { return false }
+    let street: Street = streets[p.street.to_u64()]
+    let there: bool = p.along == if p.ahead == street.a { 0 } else { street.length }
+    there && best_end(p.ahead, buildings[p.place.to_u64()], streets, dist, nodes).1 >= UNREACHABLE
+}
+
 /// Moves `p` up to `pace` units along the way. True on arrival, when `p` is inside again.
-/// With no way left (a closed bridge, say), `p` waits at the crossing.
+/// With no way left (a closed bridge, say), `p` stops at the crossing: see `is_stopped`.
 pub fn walk(mut p: Person, pace: i32, nodes: [Node], mut streets: [Street], mut buildings: [Building], next: [u8], dist: [u16]) -> bool {
     let left: i32 = pace
     let goal: Building = buildings[p.place.to_u64()]

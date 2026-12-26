@@ -21,7 +21,7 @@ pub fn step(mut people: [Person], nodes: [Node], mut streets: [Street], mut buil
             if walk(mut people[i], pace, nodes, mut streets, mut buildings, next, dist) {
                 arrive(mut people, i, streets, buildings, dist, nodes.len(), tick)
             } else if people[i].x == x && people[i].y == y {
-                wait(mut people[i], tick)
+                wait(mut people, i, nodes, streets, buildings, dist, tick)
             }
         } else if tick >= people[i].until {
             decide(mut people, i, nodes, mut streets, mut buildings, dist, tick)
