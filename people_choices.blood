@@ -22,6 +22,11 @@ priv const STUFFED: i32 = 850
 priv const DUSK: i32 = 20 * HOUR
 /// Who can't go home sleeps no longer than about this before they look whether the way is open.
 priv const LIGHT_SLEEP: i32 = 2 * HOUR
+/// From here on being late is worth remembering. Longer than `VERY_LATE` after the start they may be back from lunch.
+priv const LATE: i32 = 10 * TICKS_PER_MINUTE
+priv const VERY_LATE: i32 = 3 * HOUR
+/// For so long after it was put up a place is new.
+priv const NEW: i32 = 7 * TICKS_PER_DAY
 
 /// What someone's near future holds, in ticks.
 @derive(Copy)
@@ -130,9 +135,39 @@ priv fn go(mut people: [Person], mut memories: [Memory], events: [Event], i: u64
 
 /// Person `i` has just come in at the door they were walking to.
 priv fn arrive(mut people: [Person], mut memories: [Memory], mut events: [Event], i: u64, streets: [Street], buildings: [Building], dist: [u16], nodes: u64, tick: i32) {
-    if people[i].place == people[i].home { unpack(mut people, i) }
+    if people[i].place == people[i].home {
+        unpack(mut people, i)
+        come_home(mut memories, i, people[i].home, tick)
+    }
+    look_round(mut memories, people[i], i, buildings, tick)
     join_event(mut people, mut memories, mut events, i, tick)
     start_on(mut people, mut memories, events, i, streets, buildings, dist, nodes, tick)
+}
+
+/// Person `i`, who has just come in, remembers when they are late for work or school, and when this is a new shop, cafe or park to them.
+priv fn look_round(mut memories: [Memory], p: Person, i: u64, buildings: [Building], tick: i32) {
+    if p.place == p.work && (p.doing == DO_WORK || p.doing == DO_LEARN) {
+        let late: i32 = lateness(p, tick)
+        // Who got the job since the shift began was never late for it.
+        if late >= LATE && late <= VERY_LATE && last_time(memories, i, MEM_DUTY) < tick - late - HOUR {
+            remember(mut memories, i, Memory { tick, what: MEM_LATE, place: p.place, other: late / TICKS_PER_MINUTE })
+        }
+    }
+    let here: Building = buildings[p.place.to_u64()]
+    if here.built == 0 || tick - here.built > NEW || here.kind != KIND_SHOP && here.kind != KIND_CAFE && here.kind != KIND_PARK { return }
+    for m in memories[i * MEMORIES..(i + 1) * MEMORIES] { if m.what == MEM_TRIED && m.place == p.place { return } }
+    remember(mut memories, i, Memory { tick, what: MEM_TRIED, place: p.place })
+}
+
+/// How many ticks ago the shift began that `p` is on, or -1 when they are on none.
+priv fn lateness(p: Person, tick: i32) -> i32 {
+    let today: i32 = tick / TICKS_PER_DAY
+    for day in today - 1..today + 1 {
+        let start: i32 = day * TICKS_PER_DAY + p.starts
+        let end: i32 = day * TICKS_PER_DAY + p.ends + if p.ends < p.starts { TICKS_PER_DAY } else { 0 }
+        if works_on(p, day) && tick >= start && tick < end { return tick - start }
+    }
+    -1
 }
 
 /// Person `i` starts on what they came for. This says until when.
@@ -237,8 +272,12 @@ priv fn decide(mut people: [Person], mut memories: [Memory], events: [Event], i:
         if go(mut people, mut memories, events, i, people[i].work, duty, nodes, mut streets, mut buildings, dist, tick) { return }
     }
 
-    if tick + plan.back + slack >= plan.bed {
+    let bedtime: bool = tick + plan.back + slack >= plan.bed
+    if place != people[i].home && !(cut && bedtime) { get_up(people, mut memories, i, tick) }
+    if bedtime {
+        if cut { miss_home(people, mut memories, i, streets, buildings, dist, n, tick) }
         if place == base && people[i].food >= HUNGRY / 2 {
+            if people[i].food < HUNGRY && tick - last_time(memories, i, MEM_HUNGRY) > 12 * HOUR { remember(mut memories, i, Memory { tick, what: MEM_HUNGRY, place }) }
             people[i].doing = DO_REST
             // Children are not sent out into the night when the way opens.
             people[i].until = if cut && people[i].age >= 18 { std.num.min(plan.rise, tick + LIGHT_SLEEP) } else { plan.rise } + slack
@@ -257,6 +296,7 @@ priv fn decide(mut people: [Person], mut memories: [Memory], events: [Event], i:
         return
     }
     let (wish, to) = wish_of(people, events, i, plan, free, roll, streets, buildings, dist, n, tick)
+    if cut && to == base && wish != DO_VISIT { miss_home(people, mut memories, i, streets, buildings, dist, n, tick) }
     if !go(mut people, mut memories, events, i, to, wish, nodes, mut streets, mut buildings, dist, tick) {
         let _ = go(mut people, mut memories, events, i, base, DO_REST, nodes, mut streets, mut buildings, dist, tick)
     }

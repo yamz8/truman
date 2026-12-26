@@ -1,0 +1,217 @@
+namespace tinycity
+
+/// What somebody saw who followed everybody around all the time, to hold the diaries against.
+struct Witness {
+    /// Where each was after the last tick (-1 in the street), and the tick at which they came there.
+    place: Vec<i32>
+    since: Vec<i32>
+    /// When each was last seen at home, and at work.
+    home_at: Vec<i32>
+    work_at: Vec<i32>
+    /// When each last found no way home.
+    cut_at: Vec<i32>
+    /// Every new building each has been in, as person * `MAX_BUILDINGS` + building.
+    been: Set<u64>
+    /// How often each kind of memory was written.
+    written: Vec<i32>
+}
+
+fn Witness.new(t: Town, tick: i32) -> Witness {
+    let n: u64 = t.people.len()
+    let w: Witness = Witness { place: Vec.filled(n, -1), since: Vec.filled(n, tick), home_at: Vec.filled(n, -1), work_at: Vec.filled(n, -1), cut_at: Vec.filled(n, -1), been: Set.new(), written: Vec.filled(17, 0) }
+    w.look(t, tick)
+    w
+}
+
+/// Sees where everybody is after tick `tick`.
+fn Witness.look(mut w: Witness, t: Town, tick: i32) {
+    for i in 0..t.people.len() {
+        let p: view Person = t.people[i]
+        let place: i32 = if p.walking == 1 { -1 } else { p.place }
+        if place != w.place[i] {
+            w.place[i] = place
+            w.since[i] = tick
+            if place >= 0 && t.buildings[place.to_u64()].built > 0 { let _ = w.been.insert(i * MAX_BUILDINGS + place.to_u64()) }
+        }
+        if place == p.home { w.home_at[i] = tick }
+        if place == p.work { w.work_at[i] = tick }
+    }
+}
+
+/// What is wrong with the memories written in tick `tick`, or nothing. `w` has seen everything before it.
+fn Witness.lie(mut w: Witness, t: Town, tick: i32) -> str {
+    for i in 0..t.people.len() {
+        for m in t.memories[i * MEMORIES..(i + 1) * MEMORIES] {
+            if m.what == MEM_NONE || m.tick != tick { continue }
+            w.written[m.what.to_u64()] += 1
+            let p: view Person = t.people[i]
+            let there: bool = p.walking == 0 && p.place == m.place
+            let stayed: bool = w.place[i] == m.place && tick - w.since[i] >= 4 * HOUR
+            if m.what == MEM_VISIT || m.what == MEM_MISSED {
+                let other: view Person = t.people[m.other.to_u64()]
+                let awake: bool = other.walking == 0 && other.place == m.place && !asleep(other, tick)
+                // Who was missed may have come in right after.
+                if !there || if m.what == MEM_VISIT { !awake } else { awake && w.place[m.other.to_u64()] == m.place } { return "visit" }
+                if p.home != m.place && other.home != m.place || p.friend != m.other && other.friend != i.to_i32() { return "friend" }
+            } else if m.what == MEM_LATE {
+                let start: i32 = tick - m.other * TICKS_PER_MINUTE
+                let off: i32 = (start - p.starts) % TICKS_PER_DAY
+                if !there || p.work != m.place || off < 0 || off >= TICKS_PER_MINUTE || w.work_at[i] >= start { return "late" }
+            } else if m.what == MEM_TRIED {
+                if !there || t.buildings[m.place.to_u64()].built == 0 || w.been.contains(i * MAX_BUILDINGS + m.place.to_u64()) { return "tried" }
+            } else if m.what == MEM_CUT_OFF {
+                let here: Building = spot_of(p, t.buildings)
+                let home: Building = t.buildings[p.home.to_u64()]
+                if w.place[i] != m.place || is_way(here, home, t.streets, t.dist, t.nodes.len()) || w.cut_at[i] > w.home_at[i] { return "cut off" }
+                w.cut_at[i] = tick
+                if m.other >= 0 && !leads(t, m.other, here, home) { return "barrier" }
+            } else if m.what == MEM_HOME_AGAIN {
+                let away: i32 = tick - w.cut_at[i]
+                if !there || p.home != m.place || w.home_at[i] > w.cut_at[i] || (away - m.other * HOUR).abs() > HOUR { return "home again" }
+            } else if m.what == MEM_STAYED {
+                let friend: bool = p.friend >= 0 && t.people[p.friend.to_u64()].home == m.place
+                if !stayed || m.place == p.home || m.other != if friend { p.friend } else { -1 } { return "stayed" }
+            } else if m.what == MEM_HOSTED {
+                if m.place != p.home || !there || w.place[m.other.to_u64()] != m.place || t.people[m.other.to_u64()].friend != i.to_i32() { return "hosted" }
+            } else if m.what == MEM_HUNGRY {
+                if !there || !asleep(p, tick) || p.food >= HUNGRY { return "hungry" }
+            } else if m.what != MEM_MOVED && m.what != MEM_DUTY && m.what != MEM_IDLE && m.what != MEM_TURNED_OUT {
+                // Those come with a change to the town, and are looked at there.
+                return "unknown"
+            }
+        }
+    }
+    ""
+}
+
+/// Whether there would be a way between two doors if `street` were open.
+fn leads(t: Town, street: i32, from: Building, to: Building) -> bool {
+    let streets: Vec<Street> = t.streets.clone()
+    if is_open(streets[street.to_u64()]) { return false }
+    streets[street.to_u64()].open = 1
+    let next: Vec<u8> = t.next.clone()
+    let dist: Vec<u16> = t.dist.clone()
+    build_routes(t.nodes, streets, mut next, mut dist)
+    is_way(from, to, streets, dist, t.nodes.len())
+}
+
+/// The memory of kind `what` that person `i` has of tick `tick`, or an empty one.
+fn memory_of(t: Town, i: u64, what: i32, tick: i32) -> Memory {
+    for m in t.memories[i * MEMORIES..(i + 1) * MEMORIES] { if m.what == what && m.tick == tick { return m } }
+    Memory {}
+}
+
+/// Runs `t` up to tick `to` and holds every memory written against what was seen.
+fn watch(mut t: Town, mut w: Witness, from: i32, to: i32) -> str {
+    for tick in from..to {
+        let _ = t.run(tick, tick + 1)
+        let lie: str = w.lie(t, tick)
+        if !lie.is_empty() { return lie }
+        w.look(t, tick)
+    }
+    ""
+}
+
+/// How many of person 0's memories are of kind `what`.
+fn how_many(memories: [Memory], what: i32) -> i32 {
+    let many: i32 = 0
+    for m in memories[0..MEMORIES] { if m.what == what { many += 1 } }
+    many
+}
+
+test "of many days with one friend the first and the latest stay, and what matters stays longest" {
+    let memories: Vec<Memory> = Vec.filled(MEMORIES * 2, Memory {})
+    let next: Memory = memories[MEMORIES]
+    remember(mut memories, 0, Memory { tick: 5, what: MEM_MOVED, place: 1, other: 2 })
+    for day: i32 in 1..20 { remember(mut memories, 0, Memory { tick: day * 100, what: MEM_VISIT, place: 3, other: 7 }) }
+    assert how_many(memories, MEM_VISIT) == 2
+    assert memories.contains(Memory { tick: 100, what: MEM_VISIT, place: 3, other: 7 }) && last_time(memories, 0, MEM_VISIT) == 1900
+    // More people than there is room for: whom they saw last, and still where they lived before.
+    for other: i32 in 20..60 { remember(mut memories, 0, Memory { tick: other * 100, what: MEM_VISIT, place: 3, other }) }
+    assert how_many(memories, MEM_VISIT) == 15 && how_many(memories, MEM_MOVED) == 1
+    for m in memories[0..MEMORIES] { assert m.what == MEM_MOVED || m.tick > 4400 }
+    assert memories[MEMORIES] == next
+}
+
+test "whatever else happens, everybody knows whether they are cut off from home, and since when" (seed: u64) {
+    let memories: Vec<Memory> = Vec.filled(MEMORIES, Memory {})
+    let rng: u32 = seed_stream(seed.to_u32(), 1)
+    let since: i32 = -1
+    for step: i32 in 0..3000 {
+        let tick: i32 = step * 50
+        let what: i32 = random_between(mut rng, MEM_MOVED, MEM_FRIEND + 1)
+        if what == MEM_CUT_OFF && since >= 0 || what == MEM_HOME_AGAIN && since < 0 { continue }
+        // They sleep in a few places only, but may know anybody.
+        let few: bool = what == MEM_STAYED || what == MEM_FRIEND
+        remember(mut memories, 0, Memory { tick, what, place: random_between(mut rng, 0, if few { 2 } else { 90 }), other: random_between(mut rng, 0, if few { 2 } else { 90 }) })
+        if what == MEM_CUT_OFF { since = tick } else if what == MEM_HOME_AGAIN || what == MEM_MOVED { since = -1 }
+        assert away_since(memories, 0) == since
+    }
+}
+
+test "who sleeps away from home as there is no way there tells of it in the morning, and so does a friend who had them to stay" {
+    let t: Town = Town.new(41, 1000)
+    let _ = t.run(0, 15 * HOUR)
+    set_bridges(mut t, false)
+    let night: i32 = TICKS_PER_DAY + 3 * HOUR
+    let _ = t.run(15 * HOUR, night)
+    let beds: Vec<i32> = []
+    // Until when each is asleep at home for certain.
+    let home: Vec<i32> = []
+    for p in t.people { home.push(if p.place == p.home && asleep(p, night) { p.until } else { 0 }) }
+    for i in 0..1000 { beds.push(if is_cut_off(t, i) && t.people[i].doing == DO_REST && t.people[i].ends >= t.people[i].starts { t.people[i].place } else { -1 }) }
+    for m in t.memories { assert m.what != MEM_STAYED && m.what != MEM_HOSTED }
+    let _ = t.run(night, night + 7 * HOUR)
+    let (stayed, hosted) = (0i32, 0i32)
+    for i in 0..1000 {
+        assert how_many(t.memories[i * MEMORIES..(i + 1) * MEMORIES], MEM_STAYED) == if beds[i] >= 0 { 1 } else { 0 }
+        for m in t.memories[i * MEMORIES..(i + 1) * MEMORIES] {
+            if m.what == MEM_HOSTED { hosted += 1 }
+            if m.what != MEM_STAYED { continue }
+            stayed += 1
+            assert m.place == beds[i]
+            if m.other >= 0 && home[m.other.to_u64()] > m.tick { assert memory_of(t, m.other.to_u64(), MEM_HOSTED, m.tick).other >= 0 }
+        }
+    }
+    assert stayed > 50 && hosted > 5
+}
+
+test "whatever a diary tells of a week with closed bridges and new and cleared buildings is true" {
+    let written: Vec<i32> = Vec.filled(17, 0)
+    for seed: u32 in 64..67 { live_through(seed, mut written) }
+    for what in MEM_MOVED..MEM_FESTIVAL { assert what == MEM_IDLE || what == MEM_HOSTED || written[what.to_u64()] > 0 }
+}
+
+/// A week in which something is built or cleared twice a day, and the bridges close twice. Adds up in `written` how often each kind of memory was.
+fn live_through(seed: u32, mut written: Vec<i32>) {
+    let t: Town = Town.new(seed, 200)
+    let w: Witness = Witness.new(t, 0)
+    let tick: i32 = 0
+    let rng: u32 = seed_stream(seed, 9)
+    for round: i32 in 0..14 {
+        // Some time of the day or the night, twice a day.
+        let next: i32 = round * TICKS_PER_DAY / 2 + random_between(mut rng, 1, TICKS_PER_DAY / 2)
+        assert watch(mut t, mut w, tick, next) == ""
+        tick = next
+        if round == 3 || round == 9 { set_bridges(mut t, false) }
+        if round == 6 || round == 10 { set_bridges(mut t, true) }
+        let before: Vec<Person> = t.people.clone()
+        let kind: i32 = round % 6
+        if round % 3 == 1 { let _ = build_somewhere(mut t, kind, tick) } else {
+            let all: Vec<i32> = all_of(t.buildings, kind)
+            let _ = clear_it(mut t, all[random_between(mut rng, 0, all.len().to_i32()).to_u64()], tick)
+        }
+        for i in 0..200 {
+            let was: view Person = before[i]
+            let p: view Person = t.people[i]
+            if p.home != was.home { w.cut_at[i] = -1 }
+            let out: bool = t.buildings[was.place.to_u64()].kind == KIND_GONE && was.walking == 0
+            assert memory_of(t, i, MEM_MOVED, tick) == if p.home != was.home { Memory { tick, what: MEM_MOVED, place: p.home, other: was.home } } else { Memory {} }
+            assert memory_of(t, i, MEM_DUTY, tick) == if p.work != was.work && p.work >= 0 { Memory { tick, what: MEM_DUTY, place: p.work, other: was.work } } else { Memory {} }
+            assert memory_of(t, i, MEM_IDLE, tick) == if p.work != was.work && p.work < 0 { Memory { tick, what: MEM_IDLE, place: was.work } } else { Memory {} }
+            assert memory_of(t, i, MEM_TURNED_OUT, tick) == if out { Memory { tick, what: MEM_TURNED_OUT, place: was.place } } else { Memory {} }
+        }
+        w.look(t, tick - 1)
+    }
+    for what in 0..17 { written[what] += w.written[what] }
+}
