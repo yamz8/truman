@@ -216,10 +216,16 @@ test "the pulse of the town moves the way one would think" {
     for i in 0..1000 { if is_cut_off(t, i) { cut += 1 } }
     assert closed.cut_off == cut && cut > 50
     assert closed.commute > calm.commute
-    let _ = t.run(tick, tick + 3 * TICKS_PER_MINUTE)
-    let stopped: i32 = pulse_of(t, tick + 3 * TICKS_PER_MINUTE).waiting
-    assert stopped > 0 && stopped < cut
-    let _ = t.run(tick + 3 * TICKS_PER_MINUTE, tick + HOUR)
+    // Before anybody loses patience, those who wait are the walkers who don't move.
+    let soon: i32 = tick + 2 * TICKS_PER_MINUTE
+    let _ = t.run(tick, soon)
+    let stopped: i32 = pulse_of(t, soon).waiting
+    let were: Vec<Person> = t.people.clone()
+    let _ = t.run(soon, soon + 1)
+    let still: i32 = 0
+    for i in 0..1000 { if t.people[i].walking == 1 && were[i].walking == 1 && t.people[i].x == were[i].x && t.people[i].y == were[i].y { still += 1 } }
+    assert stopped > 0 && stopped == still
+    let _ = t.run(soon + 1, tick + HOUR)
     assert pulse_of(t, tick + HOUR).waiting == 0
     set_bridges(mut t, true)
     let open: Pulse = pulse_of(t, tick + HOUR)
