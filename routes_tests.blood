@@ -53,3 +53,22 @@ test "following the table gets there in the distance it promises" {
     }
     assert bad == 0
 }
+
+test "a way is the same length both ways, and none could be shorter" (seed: u64) {
+    let t: Town = Town.new(seed.to_u32() * 919 + 1, 1)
+    // Closing every seventh street makes for long ways round, and for places nobody can get to.
+    for i in 0..t.streets.len() { if i % 7 == 0 { t.streets[i].open = 0 } }
+    build_routes(t.nodes, t.streets, mut t.next, mut t.dist)
+    let n: u64 = t.nodes.len()
+    let bad: u64 = 0
+    for from in 0..n {
+        for s in t.streets {
+            if s.open == 0 { continue }
+            let to_a: i32 = t.dist[from * n + s.a.to_u64()].to_i32()
+            let to_b: i32 = t.dist[from * n + s.b.to_u64()].to_i32()
+            if (to_a - to_b).abs() > s.length / UNIT { bad += 1 }
+        }
+        for to in 0..n { if t.dist[from * n + to] != t.dist[to * n + from] { bad += 1 } }
+    }
+    assert bad == 0
+}
