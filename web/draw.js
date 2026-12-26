@@ -7,6 +7,9 @@ import { FIELD, layOut, NAME } from "./town.js"
 import * as SHADERS from "./shaders.js"
 
 
+// How long the picture of the town may stand while the view does, in milliseconds.
+const REDRAW = 70
+
 // The eight faces of a block, four corners each: x, y, the level and the face. See BLOCK in shaders.js.
 const ENDS = [[0, 0, 1, 0], [1, 0, 1, 1], [1, 1, 0, 1], [0, 1, 0, 0]]
 const CORNERS = [0, 1, 2, 3, 4, 5, 6, 7].flatMap(face => {
@@ -59,7 +62,10 @@ export class Painter {
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.glowTarget)
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.textures[1], 0)
     gl.bindFramebuffer(gl.FRAMEBUFFER, null)
-    this.target = null
+    this.crowd = gl.createVertexArray()
+    this.crowdBuffer = gl.createBuffer()
+    this.nothing = gl.createVertexArray()
+    this.pictures = this.parts = this.names = this.query = null
     this.layers = {}
     this.timer = gl.getExtension("EXT_disjoint_timer_query_webgl2")
     this.gl = gl
@@ -104,11 +110,9 @@ export class Painter {
     }
     this.isPark = Uint8Array.from({ length: city.buildingCount }, (_, n) => b[n * B.size + B.kind] === KIND.park)
     this.lit = new Uint8Array(2500)
-    this.glowAge = Infinity
-    gl.bindVertexArray(this.crowd ??= gl.createVertexArray())
-    this.crowdBuffer ??= gl.createBuffer()
+    this.litAt = this.drawnAt = -Infinity
+    gl.bindVertexArray(this.crowd)
     gl.bindBuffer(gl.ARRAY_BUFFER, this.crowdBuffer)
-    gl.bufferData(gl.ARRAY_BUFFER, this.packed.byteLength, gl.STREAM_DRAW)
     gl.enableVertexAttribArray(0)
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 12, 0)
     gl.vertexAttribDivisor(0, 1)
@@ -117,22 +121,39 @@ export class Painter {
     gl.vertexAttribDivisor(1, 1)
     gl.bindVertexArray(null)
   }
-  // The picture is drawn aside with a few samples to a pixel, which smooths the edges of roofs and
-  // shade, then put on the page. Asking the browser to do the same for the page costs twice the time.
+  // Three pictures the size of the page. The town is drawn on `stage` with a few samples to a pixel,
+  // which smooths the edges of roofs and shade, and `kept` holds the result. Every frame `now` takes a
+  // copy of that and gets the people on top; they share the depth, so buildings still hide them.
   #size(width, height, density) {
     const { gl, canvas } = this, samples = Math.min(density < 1.5 ? 4 : 2, gl.getInternalformatParameter(gl.RENDERBUFFER, gl.RGB8, gl.SAMPLES)[0])
     canvas.width = width
     canvas.height = height
-    gl.deleteFramebuffer(this.target)
-    this.parts?.forEach(part => gl.deleteRenderbuffer(part))
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.target = gl.createFramebuffer())
-    this.parts = [[gl.RGB8, gl.COLOR_ATTACHMENT0], [gl.DEPTH24_STENCIL8, gl.DEPTH_STENCIL_ATTACHMENT]].map(([format, as]) => {
-      const part = gl.createRenderbuffer()
-      gl.bindRenderbuffer(gl.RENDERBUFFER, part)
+    for (const picture of this.pictures ?? []) gl.deleteFramebuffer(picture)
+    for (const part of this.parts ?? []) gl.deleteRenderbuffer(part)
+    this.parts = []
+    const part = (format, samples) => {
+      const made = gl.createRenderbuffer()
+      gl.bindRenderbuffer(gl.RENDERBUFFER, made)
       gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, format, width, height)
-      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, as, gl.RENDERBUFFER, part)
-      return part
-    })
+      this.parts.push(made)
+      return made
+    }
+    const picture = (samples, depth) => {
+      const made = gl.createFramebuffer(), color = part(gl.RGB8, samples)
+      gl.bindFramebuffer(gl.FRAMEBUFFER, made)
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, color)
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_STENCIL_ATTACHMENT, gl.RENDERBUFFER, depth)
+      return made
+    }
+    const depth = part(gl.DEPTH24_STENCIL8, 0)
+    this.pictures = [this.stage, this.kept, this.now] = [picture(samples, part(gl.DEPTH24_STENCIL8, samples)), picture(0, depth), picture(0, depth)]
+    this.drawnAt = -Infinity
+  }
+  #copy(from, to, what) {
+    const { gl, canvas: { width, height } } = this
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, from)
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, to)
+    gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, what, gl.NEAREST)
   }
   // Letters the names of the streets, one above the other, and says how wide each came out.
   #letter(names) {
@@ -281,32 +302,68 @@ export class Painter {
     gl.bindFramebuffer(gl.FRAMEBUFFER, null)
   }
 
-  // Draws the city as `camera` sees it, `part` of the way through the last tick.
+  // Draws the city as `camera` sees it, `part` of the way through the last tick. `seconds` moves the water.
   draw(camera, part, seconds, density) {
     const { gl, canvas, city, frame } = this
     if (!gl) return
     const width = Math.round(camera.width * density), height = Math.round(camera.height * density), scale = camera.scale * density
-    if (canvas.width !== width || canvas.height !== height || !this.target) this.#size(width, height, density)
+    if (canvas.width !== width || canvas.height !== height || !this.pictures) this.#size(width, height, density)
     const light = lightAt(city.tick), corners = [[0, 0], [camera.width, camera.height]].map(([x, y]) => camera.toTown(x, y)), margin = 1 + 20 / scale
     this.#gather(part, [Math.min(corners[0][0], corners[1][0]) - margin, Math.min(corners[0][1], corners[1][1]) - margin, Math.max(corners[0][0], corners[1][0]) + margin, Math.max(corners[0][1], corners[1][1]) + margin])
 
     const [a, b, c, d] = camera.turn, kx = 2 * scale / width, ky = -2 * scale / height, { lean } = camera
     const low = 1 - (this.town.tallest + 0.5) * lean, deep = -2 * low / (1 - low), dot = (city.count > 20000 ? 2.3 : city.count > 4000 ? 3.5 : 5) * density
-    frame.set([a * kx, b * ky, c * kx, d * ky, camera.x, camera.y, camera.middle.x / camera.width * 2 - 1, 1 - camera.middle.y / camera.height * 2,
-      lean, 0.999 - deep, deep, 1 / scale, ...light.sky, light.lamps, ...light.sun, seconds % 5000, ...light.toSun, scale, ...light.cast, dot * Math.min(1.7, Math.max(1, scale / 14 / density) ** 0.5), light.lamps])
+    const view = [a * kx, b * ky, c * kx, d * ky, camera.x, camera.y, camera.middle.x / camera.width * 2 - 1, 1 - camera.middle.y / camera.height * 2]
+    const moved = view.some((v, i) => Math.abs(v - frame[i]) > 1e-6)
+    frame.set([...view, lean, 0.999 - deep, deep, 1 / scale, ...light.sky, light.lamps, ...light.sun, seconds % 5000, ...light.toSun, scale,
+      ...light.cast, dot * Math.min(1.7, Math.max(1, scale / 14 / density) ** 0.5), light.lamps])
     gl.bufferSubData(gl.UNIFORM_BUFFER, 0, frame)
-
-    // Lights in windows change slowly: a few times a second is enough, and not at all by day.
-    if (light.lamps > 0 && (this.glowAge += 1) > 12) { this.#lights(city.tick); this.glowAge = 0 }
-    if (light.lamps === 0) this.glowAge = Infinity
 
     const query = this.measure && this.timer && !this.query ? gl.createQuery() : null
     if (query) gl.beginQuery(this.timer.TIME_ELAPSED_EXT, query)
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.target)
+    // While the view stands still only the people move from frame to frame. The light and the water
+    // are slow, so the town itself is drawn again only so often.
+    const now = performance.now()
+    if (moved || now - this.drawnAt > REDRAW) {
+      this.#town(light, 1 / scale < 0.075, now)
+      this.drawnAt = now
+    }
+    this.#copy(this.kept, this.now, gl.COLOR_BUFFER_BIT)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.now)
     gl.viewport(0, 0, width, height)
+    gl.enable(gl.BLEND)
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
+    gl.depthMask(false)
+    if (this.shown) {
+      gl.enable(gl.DEPTH_TEST)
+      gl.useProgram(this.programs.PEOPLE)
+      gl.bindVertexArray(this.crowd)
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.crowdBuffer)
+      gl.bufferData(gl.ARRAY_BUFFER, this.floats, gl.STREAM_DRAW, 0, this.shown * 3)
+      gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, this.shown)
+      gl.disable(gl.DEPTH_TEST)
+    }
+    this.#paint("PATCH", "way")
+    this.#copy(this.now, null, gl.COLOR_BUFFER_BIT)
+    if (query) { gl.endQuery(this.timer.TIME_ELAPSED_EXT); this.query = query }
+    else if (this.query && gl.getQueryParameter(this.query, gl.QUERY_RESULT_AVAILABLE)) {
+      this.gpuMs = gl.getQueryParameter(this.query, gl.QUERY_RESULT) / 1e6
+      gl.deleteQuery(this.query)
+      this.query = null
+    }
+  }
+
+  // Draws all that stands still. `close` is when small things are big enough to see.
+  #town(light, close, now) {
+    const { gl, canvas } = this
+    if (light.lamps > 0 && now - this.litAt > 200) { this.#lights(this.city.tick); this.litAt = now }
+    if (light.lamps === 0) this.litAt = -Infinity
+    const blocks = shader => { this.#paint(shader, "blocks", 18); if (close) this.#paint(shader, "small", 18) }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.stage)
+    gl.viewport(0, 0, canvas.width, canvas.height)
+    gl.depthMask(true)
     gl.clear(gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT)
     // Buildings first: they hide a third of the ground, which then needn't be worked out.
-    const close = 1 / scale < 0.075, blocks = shader => { this.#paint(shader, "blocks", 18); if (close) this.#paint(shader, "small", 18) }
     gl.disable(gl.BLEND)
     gl.enable(gl.DEPTH_TEST)
     gl.depthFunc(gl.LEQUAL)
@@ -316,7 +373,7 @@ export class Painter {
     gl.disable(gl.CULL_FACE)
     gl.depthMask(false)
     gl.useProgram(this.programs.GROUND)
-    gl.bindVertexArray(this.nothing ??= gl.createVertexArray())
+    gl.bindVertexArray(this.nothing)
     gl.drawArrays(gl.TRIANGLES, 0, 6)
     gl.enable(gl.BLEND)
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
@@ -333,26 +390,8 @@ export class Painter {
     }
     this.#paint("TOP", "tops")
     this.#paint("BULB", "bulbs")
-    if (this.shown) {
-      gl.useProgram(this.programs.PEOPLE)
-      gl.bindVertexArray(this.crowd)
-      gl.bindBuffer(gl.ARRAY_BUFFER, this.crowdBuffer)
-      gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.floats, 0, this.shown * 3)
-      gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, this.shown)
-    }
     gl.disable(gl.DEPTH_TEST)
-    this.#paint("PATCH", "way")
-    gl.depthMask(true)
-    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.target)
-    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null)
-    gl.invalidateFramebuffer(gl.READ_FRAMEBUFFER, [gl.DEPTH_STENCIL_ATTACHMENT])
-    gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, gl.COLOR_BUFFER_BIT, gl.NEAREST)
-    if (query) { gl.endQuery(this.timer.TIME_ELAPSED_EXT); this.query = query }
-    else if (this.query && gl.getQueryParameter(this.query, gl.QUERY_RESULT_AVAILABLE)) {
-      this.gpuMs = gl.getQueryParameter(this.query, gl.QUERY_RESULT) / 1e6
-      gl.deleteQuery(this.query)
-      this.query = null
-    }
+    this.#copy(this.stage, this.kept, gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
   }
 }
 

@@ -103,8 +103,8 @@ export class Panel {
       bar.classList.toggle("low", part < 30)
       fill.style.transform = `scaleX(${part / 100})`
     }
-    n.follow.setAttribute("aria-pressed", following)
-    say(n.follow, following ? "Following" : "Follow on the map")
+    n.follow.classList.toggle("on", following)
+    say(n.follow, following ? "Stop following" : "Follow on the map")
   }
 
   // When what they're doing ends. Out walking, `until` is only when they would give up, so the way tells instead.

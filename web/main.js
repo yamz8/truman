@@ -71,8 +71,9 @@ function whereIs(i) {
   return p[k + P.walking] || painter.isPark[p[k + P.place]] ? painter.spot(i, owed) : middleOf(p[k + P.place])
 }
 
-// Opens a person or a building in the panel, or closes it.
-function pick(sort, number) {
+// Opens a person or a building in the panel, or closes it. A building pressed on the map is in
+// view already; one opened from a name or a link is worth going to.
+function pick(sort, number, go = true) {
   const known = sort === "person" ? number >= 0 && number < city.count : sort === "building" && number >= 0 && number < city.buildingCount
   picked = known && Number.isInteger(number) ? { sort, number } : null
   if (!picked) {
@@ -86,7 +87,7 @@ function pick(sort, number) {
     panel.open(city, words, sort, number)
     if (moved) $("shut").focus({ preventScroll: true })
     if (sort === "person") camera.follow(...whereIs(number), 46)
-    else if (!inSight(...middleOf(number))) { camera.follow(...middleOf(number), 20); camera.stay() }
+    else if (go || !inSight(...middleOf(number))) { camera.follow(...middleOf(number), 30); camera.stay() }
   }
   for (const id of ["mark-home", "mark-goal", "mark-person"]) $(id).hidden = true
   slow = 0
@@ -185,10 +186,11 @@ function frame(now) {
   if (ticks) { city.run(ticks); painter.moved(ticks) }
   const t1 = performance.now()
   camera.step(passed / 1000, picked?.sort === "person" ? whereIs(picked.number) : null, still.matches)
-  painter.draw(camera, owed, now / 1000, Math.min(devicePixelRatio, 2))
+  painter.draw(camera, owed, still.matches ? 0 : now / 1000, Math.min(devicePixelRatio, 2))
   const t2 = performance.now()
   marks()
-  if (now > slow) { slow = now + 200; refresh() }
+  // The map can move under a mouse at rest, so what it names is looked up again too.
+  if (now > slow) { slow = now + 200; refresh(); if (pointer) pointer.hover = true }
   if (pointer?.hover) hover()
   spent.city += t1 - t0
   spent.draw += t2 - t1
@@ -254,14 +256,14 @@ function listen() {
       const again = first && e.timeStamp - first.time < 400 && Math.hypot(e.clientX - first.x, e.clientY - first.y) < 24
       if (again) {
         // A double click shows the whole town, and undoes what its first click opened.
-        pick(first.was?.sort ?? null, first.was?.number)
+        pick(first.was?.sort ?? null, first.was?.number, false)
         camera.fit()
         first = null
         return
       }
       first = { time: e.timeStamp, x: e.clientX, y: e.clientY, was: picked }
       const found = under(e.clientX, e.clientY, e.pointerType === "mouse" ? 10 : 22)
-      pick(found?.sort ?? null, found?.number)
+      pick(found?.sort ?? null, found?.number, false)
     }
   }
   map.addEventListener("pointerup", lift)

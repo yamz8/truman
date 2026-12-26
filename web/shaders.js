@@ -160,6 +160,8 @@ void main() {
   } else if (fill == 10) {
     // The name of a street, painted on the road. The letters come from a picture of all the names.
     vec2 on = level ? vec2(q.x, q.y) / (half_ * 2.) : vec2(q.y, half_.x * 2. - q.x) / (half_.yx * 2.);
+    // On a map turned a quarter, the upright streets would read upside down.
+    if (!level && turn.y != 0.) on = 1. - on;
     alpha = texture(names, vec2(on.x * fract(look.x), (floor(look.x) + on.y) / float(textureSize(names, 0).y / ${NAME.high}))).r * .8 * smoothstep(.045, .03, lens.w);
     color = vec4(c * lightAt(at) * alpha, alpha);
     return;
