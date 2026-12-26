@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tiny City</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="map" aria-label="Map of the city, with a dot for every person"></canvas>
+<header>
+  <h1 id="clock">06:30</h1>
+  <p id="count">Building the city</p>
+</header>
+<form id="controls">
+  <div class="speeds" role="group" aria-label="Speed">
+    <button type="button" data-speed="0" title="Pause (Space)">Pause</button>
+    <button type="button" data-speed="1" title="1">1×</button>
+    <button type="button" data-speed="4" title="2">4×</button>
+    <button type="button" data-speed="16" title="3">16×</button>
+  </div>
+  <label>People
+    <select id="people">
+      <option>1000</option><option>5000</option><option>10000</option><option>50000</option>
+    </select>
+  </label>
+  <label>City code <input id="code" maxlength="24" spellcheck="false" autocomplete="off"></label>
+  <button>Build</button>
+</form>
+<output id="speed"></output>
+<script type="module" src="main.js"></script>
+</body>
+</html>

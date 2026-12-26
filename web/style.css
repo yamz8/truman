@@ -1,0 +1,18 @@
+:root { --night: #141821; --ink: #e9e4d8; --dim: #9a9c9e; --line: #333a47; --lamp: #ffc46b; font: 15px/1.4 system-ui, sans-serif; color: var(--ink); background: var(--night); }
+* { box-sizing: border-box; }
+body { margin: 0; height: 100vh; overflow: hidden; display: grid; grid-template-rows: auto 1fr auto; padding: 16px 20px; gap: 12px; }
+header { grid-row: 1; display: flex; align-items: baseline; gap: 16px; }
+h1 { margin: 0; font-size: 34px; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+p { margin: 0; color: var(--dim); font-variant-numeric: tabular-nums; }
+canvas { grid-row: 2; width: 100%; height: 100%; min-height: 0; display: block; object-fit: contain; }
+form { grid-row: 3; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; margin: 0; }
+label { color: var(--dim); display: flex; align-items: center; gap: 8px; }
+button, input, select { font: inherit; color: var(--ink); background: #1e2430; border: 1px solid var(--line); padding: 6px 12px; border-radius: 0; }
+input { width: 13em; }
+button { cursor: pointer; }
+button:hover { border-color: var(--dim); }
+button[aria-pressed=true] { background: var(--lamp); border-color: var(--lamp); color: var(--night); }
+:focus-visible { outline: 2px solid var(--lamp); outline-offset: 2px; }
+.speeds { display: flex; }
+.speeds button + button { border-left: 0; }
+output { position: absolute; top: 24px; right: 20px; color: var(--dim); font-size: 13px; font-variant-numeric: tabular-nums; }

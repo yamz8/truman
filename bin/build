@@ -1,0 +1,19 @@
+#!/bin/bash
+
+# Compiles the city to web/city.wasm. Linking it needs wasm-ld: from Arch's lld
+# package, or the copy that comes with Rust.
+
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+if [[ -z ${BLOOD_WASM_LD:-} ]] && ! command -v wasm-ld >/dev/null; then
+  BLOOD_WASM_LD="$(rustc --print sysroot 2>/dev/null)/lib/rustlib/$(uname -m)-unknown-linux-gnu/bin/gcc-ld/wasm-ld"
+  if [[ ! -x $BLOOD_WASM_LD ]]; then
+    echo "bin/build needs wasm-ld. Install it with: omarchy-pkg-add lld" >&2
+    exit 1
+  fi
+  export BLOOD_WASM_LD
+fi
+
+blood build tinycity.web.run --emit cdylib --target wasm32-unknown-unknown -o web/city.wasm
+ls -l web/city.wasm

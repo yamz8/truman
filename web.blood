@@ -1,0 +1,29 @@
+/// What the page calls. The page owns the arrays, in this module's memory, and lends them to each call.
+namespace tinycity.web
+
+@export("tc_building_size")
+pub fn building_size() -> u32 { std.mem.size_of<tinycity.Building>().to_u32() }
+
+@export("tc_person_size")
+pub fn person_size() -> u32 { std.mem.size_of<tinycity.Person>().to_u32() }
+
+@export("tc_generate")
+pub fn generate(seed: u32, mut buildings: [tinycity.Building]) -> u32 { tinycity.generate(seed, mut buildings) }
+
+@export("tc_populate")
+pub fn populate(seed: u32, buildings: [tinycity.Building], mut people: [tinycity.Person]) {
+    tinycity.populate(seed, buildings, mut people)
+}
+
+/// Runs `ticks` ticks from `clock` and returns how many people were walking in the last one.
+@export("tc_run")
+pub fn run(mut people: [tinycity.Person], buildings: [tinycity.Building], clock: i32, ticks: i32) -> u32 {
+    let walking: u32 = 0
+    for t in 0..ticks {
+        walking = tinycity.step(mut people, buildings, (clock + t) % tinycity.TICKS_PER_DAY)
+    }
+    walking
+}
+
+@export("tc_checksum")
+pub fn checksum(people: [tinycity.Person]) -> u32 { tinycity.checksum(people) }
