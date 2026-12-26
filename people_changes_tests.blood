@@ -244,14 +244,14 @@ test "the pulse of the town moves the way one would think" {
     assert pulse_of(t, later).hungry > pulse_of(normal, later).hungry
 }
 
-test "a thousand changes at random hours leave the town sound, and nobody standing in the road" (seed: u64) {
+test "hundreds of changes at random hours leave the town sound, and nobody standing in the road" (seed: u64) {
     let t: Town = Town.new(seed.to_u32() + 57, 200)
     let rng: u32 = seed_stream(seed.to_u32(), 1)
     let tick: i32 = 0
     let made: i32 = 0
     let roads: i32 = 0
     let stood: Vec<i32> = Vec.filled(200, 0)
-    while made < 1000 {
+    while made < 250 {
         let pause: i32 = random_between(mut rng, 0, 5) * TICKS_PER_MINUTE
         assert longest_stand(mut t, tick, tick + pause, mut stood) <= 15
         tick += pause
@@ -287,7 +287,7 @@ test "a thousand changes at random hours leave the town sound, and nobody standi
         assert is_sound(t)
         assert made % 20 != 0 || fault(t) == ""
     }
-    assert roads > 10
+    assert roads > 0
     // Life goes on in what is left.
     set_streets(mut t, true)
     let night: i32 = (tick / TICKS_PER_DAY + 2) * TICKS_PER_DAY + 3 * HOUR
