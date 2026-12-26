@@ -1,6 +1,6 @@
 // The tools that change the town: which one is in hand, what it would do where it points, and doing it.
-import { B, KIND, MAP, N, P, REASON, S, TILE } from "./city.js"
-import { make, people, told } from "./changes.js"
+import { B, E, EVENT, KIND, MAP, N, P, REASON, S, STATE, TILE } from "./city.js"
+import { EVENT_NAME, make, people, told } from "./changes.js"
 import { KIND_ICON } from "./panel.js"
 import { clock, KIND_NAME, weekday } from "./words.js"
 
@@ -17,6 +17,9 @@ export const TOOLS = [
   built(KIND.cafe, "cafe", "f", "Café", "Build a café", "the café"),
   built(KIND.school, "school", "o", "School", "Build a school", "the school"),
   built(KIND.park, "park", "p", "Park", "Lay out a park", "the park"),
+  { id: "festival", event: EVENT.festival, key: "e", name: "Festival", about: "Call for a festival in a park", how: "Press the park where the music should play.", icon: "M9 4l11-2v13.500a3 3 0 1 1-2-2.830V6.900l-7 1.300v9.300a3 3 0 1 1-2-2.830z" },
+  { id: "market", event: EVENT.market, key: "k", name: "Market", about: "Call for a market in a park", how: "Press the park where the stalls should stand.", icon: "M3 10h18l-1.800 10H4.800zM8 3l1.700 1-3 5H4.400zm8 0-1.700 1 3 5h2.300z" },
+  { id: "flood", event: EVENT.flood, key: "l", name: "Flood", about: "Let the river rise over its banks", how: "Press the river to let it rise.", icon: "M2 8q2.500-3 5 0t5 0 5 0 5 0v3q-2.500 3-5 0t-5 0-5 0-5 0zm0 7q2.500-3 5 0t5 0 5 0 5 0v3q-2.500 3-5 0t-5 0-5 0-5 0z" },
 ]
 
 // Blue for what will stand, amber for what closes or goes, red for what can't be.
@@ -90,8 +93,8 @@ export class Tools {
     if (by === "mouse" && this.#rests(sx, sy)) return
     this.#still = null
     this.at = { sx, sy, by }
-    const [x, y] = this.camera.toTown(sx, sy), reach = (by === "touch" ? 20 : 10) * this.camera.span, { id, kind } = this.tool
-    this.#show(kind !== undefined ? this.#building(x, y, kind) : id === "close" ? this.#closing(x, y, reach) : id === "clear" ? this.#clearing(sx, sy, x, y, reach) : this.#road(x, y, reach))
+    const [x, y] = this.camera.toTown(sx, sy), reach = (by === "touch" ? 20 : 10) * this.camera.span, { id, kind, event } = this.tool
+    this.#show(kind !== undefined ? this.#building(x, y, kind) : event ? this.#calling(x, y, reach, event) : id === "close" ? this.#closing(x, y, reach) : id === "clear" ? this.#clearing(sx, sy, x, y, reach) : this.#road(x, y, reach))
   }
   #rests(sx, sy) { return this.#still !== null && Math.hypot(sx - this.#still[0], sy - this.#still[1]) < 12 }
   // A press that stayed put. The mouse shows what will happen before it, a finger can't, so its first
@@ -248,6 +251,27 @@ export class Tools {
     return false
   }
 
+  // An event where it points: a flood on the river, any other in the park there.
+  #calling(x, y, reach, event) {
+    const { city, words } = this, all = city.events, about = city.changes.length
+    let on = false
+    for (let k = 0; k < all.length; k += E.size) if (all[k + E.kind] === event && (all[k + E.state] === STATE.now || all[k + E.state] === STATE.toCome && all[k + E.told] <= city.tick)) on = true
+    if (event === EVENT.flood) {
+      const tx = Math.floor(x), ty = Math.floor(y), at = this.#tileAt(tx, ty)
+      if (at !== TILE.water && at !== TILE.bridge) return null
+      return { key: `flood ${tx} ${ty} ${on} ${about}`, areas: [{ area: [tx, ty, tx + 1, ty + 1], ...on ? NO : YES, round: 1 }], ...on ? { text: "The river is high already" } : { change: ["event", event, -1], verb: "Flood", text: "Let the river rise" } }
+    }
+    let n = -1, least = Math.max(0.5, reach)
+    for (let i = 0; i < city.buildingCount; i++) {
+      if (city.buildings[i * B.size + B.kind] !== KIND.park) continue
+      const [x0, y0, x1, y1] = this.#lot(i), far = Math.hypot(x - Math.min(x1, Math.max(x0, x)), y - Math.min(y1, Math.max(y0, y)))
+      if (far < least) { least = far; n = i }
+    }
+    if (n < 0) return null
+    const name = EVENT_NAME[event]
+    return { key: `${name} ${n} ${on} ${about}`, areas: [{ area: this.#lot(n), ...on ? NO : YES, round: 0.25 }], ...on ? { text: `There is a ${name} already, or there soon will be` } : { change: ["event", event, n], verb: "Call", text: `A ${name} in ${words.building(n)}` } }
+  }
+
   // The tile of street nearest to a spot, but no bridge: nothing can start on one.
   #paved(x, y, reach) {
     const far = Math.min(2.2, Math.max(0.8, reach))
@@ -300,4 +324,5 @@ export class Tools {
 const NOTHING = { cutOff: 0, commute: 0, jobless: 0 }
 // Why something can't be, by the city's reason for it.
 const WHY = { [REASON.offMap]: "That’s outside the town", [REASON.onWater]: "That’s the river", [REASON.taken]: "Something is here already", [REASON.noRoom]: "There’s no room for it",
-  [REASON.tooMany]: "The town is as big as it can get", [REASON.lastHome]: "People have to live somewhere", [REASON.notARoad]: "It has to run straight from a street" }
+  [REASON.tooMany]: "The town is as big as it can get", [REASON.lastHome]: "People have to live somewhere", [REASON.notARoad]: "It has to run straight from a street",
+  [REASON.noPark]: "It needs a park", [REASON.notNow]: "There is one already, or there soon will be" }
