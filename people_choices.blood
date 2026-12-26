@@ -3,7 +3,7 @@ namespace tinycity
 
 priv const HOUR: i32 = 60 * TICKS_PER_MINUTE
 /// Longer than anybody plans ahead, and short enough to add to a tick.
-priv const NO_TRIP: i32 = 500_000_000
+priv const NO_TRIP: i32 = 100_000_000
 /// How long someone whose way is cut waits at a crossing before giving up.
 priv const PATIENCE: i32 = 30 * TICKS_PER_MINUTE
 /// Nobody walks longer than this for a coffee, but for bread they do when they must.
@@ -16,6 +16,10 @@ priv const HUNGRY: i32 = 450
 /// At the usual hours people eat before they are really hungry.
 priv const PECKISH: i32 = 760
 priv const TIRED: i32 = 200
+/// Nobody goes out for coffee and cake on a stomach fuller than this.
+priv const STUFFED: i32 = 850
+/// The parks empty when it gets dark.
+priv const DUSK: i32 = 20 * HOUR
 
 /// What someone's near future holds, in ticks.
 @derive(Copy)
@@ -95,6 +99,12 @@ priv fn between(tick: i32, from: i32, to: i32) -> bool {
     clock >= from * HOUR && clock < to * HOUR
 }
 
+/// When `p` has to be back home today. Only children do: the small ones before the evening, the others before the night.
+priv fn curfew(p: Person, tick: i32) -> i32 {
+    if p.age >= 18 { return tick + NO_TRIP }
+    tick - tick % TICKS_PER_DAY + if p.age < 12 { 18 * HOUR } else { 21 * HOUR }
+}
+
 /// Sends person `i` to `to`, to do `doing` there. False, and nothing happens, when there is no way.
 priv fn go(mut people: [Person], i: u64, to: i32, doing: i32, nodes: [Node], mut streets: [Street], mut buildings: [Building], dist: [u16], tick: i32) -> bool {
     let long: i32 = trip(people[i], people[i].place, to, streets, buildings, dist, nodes.len())
@@ -132,7 +142,7 @@ priv fn start_on(mut people: [Person], i: u64, streets: [Street], buildings: [Bu
     let doing: i32 = people[i].doing
     if doing == DO_WORK || doing == DO_LEARN {
         // First until the lunch break, in the middle of the shift, and after that until its end.
-        let lunch: i32 = (plan.start + plan.end) / 2 + random_between(mut rng, -30, 30) * TICKS_PER_MINUTE
+        let lunch: i32 = plan.start + (plan.end - plan.start) / 2 + random_between(mut rng, -30, 30) * TICKS_PER_MINUTE
         // Who comes when it is all over has nothing to stay for. Who left early for a crowd that wasn't there stays, though:
         // no way to work is half a day long, and no shift starts within half a day of the end of the last.
         people[i].until = if plan.start - tick > 12 * HOUR { tick } else if tick < lunch - HOUR { lunch } else { plan.end }
@@ -140,7 +150,8 @@ priv fn start_on(mut people: [Person], i: u64, streets: [Street], buildings: [Bu
         return
     }
     let home: i32 = trip(people[i], people[i].place, people[i].home, streets, buildings, dist, nodes)
-    let limit: i32 = std.num.min(plan.leave, plan.bed - if home == NO_TRIP { 0 } else { home })
+    let limit: i32 = std.num.min(plan.leave, std.num.min(plan.bed, curfew(people[i], tick)) - if home == NO_TRIP { 0 } else { home })
+    if doing == DO_PLAY && people[i].place != people[i].home { limit = std.num.min(limit, tick - tick % TICKS_PER_DAY + DUSK) }
     let minutes: i32 = if doing == DO_EAT {
         std.num.clamp((1000 - people[i].food) / 12, 18, 48)
     } else if doing == DO_SHOP {
@@ -263,8 +274,9 @@ priv fn wish_of(people: [Person], i: u64, plan: Plans, free: i32, roll: i32, str
     let supplies: i32 = people[i].supplies
     // How long they can stay at each of their places and still be home in time.
     let at_shop: i32 = time_at(people[i], people[i].shop, TREK, free, streets, buildings, dist, nodes, tick)
-    let at_cafe: i32 = time_at(people[i], people[i].cafe, STROLL, free, streets, buildings, dist, nodes, tick)
-    let at_park: i32 = time_at(people[i], people[i].park, STROLL, free, streets, buildings, dist, nodes, tick)
+    let out: i32 = std.num.min(free, curfew(people[i], tick))
+    let at_cafe: i32 = time_at(people[i], people[i].cafe, STROLL, out, streets, buildings, dist, nodes, tick)
+    let at_park: i32 = time_at(people[i], people[i].park, STROLL, out, streets, buildings, dist, nodes, tick)
 
     // People drop in at the shop on their way sooner than they go out for it.
     let low: bool = supplies < if place == home { 300 } else { 500 }
@@ -284,7 +296,8 @@ priv fn wish_of(people: [Person], i: u64, plan: Plans, free: i32, roll: i32, str
     if energy < TIRED || tick + HOUR / 3 > free { return (DO_REST, home) }
 
     if people[i].joy < if day_off { 800 + roll * 2 } else { 600 + roll * 3 } {
-        let outdoors: bool = between(tick, 8, 20) && energy > 300
+        let light: i32 = DUSK - tick % TICKS_PER_DAY - trip(people[i], place, people[i].park, streets, buildings, dist, nodes)
+        let outdoors: bool = tick % TICKS_PER_DAY >= 8 * HOUR && light >= HOUR / 2 && energy > 300
         // The park draws children most; the cafe and other people's homes are for the evening too.
         let park: i32 = if age < 18 { 60 } else if age > 65 { 45 } else { 35 }
         // A second number out of the same roll, so that the mood above does not decide the outing.
@@ -293,9 +306,9 @@ priv fn wish_of(people: [Person], i: u64, plan: Plans, free: i32, roll: i32, str
         let friend: i32 = people[i].friend
         if friend >= 0 && pick < 75 && between(tick, 9, 22) && is_in(people, friend.to_u64(), tick) {
             let door: i32 = people[friend.to_u64()].home
-            if door != place && time_at(people[i], door, STROLL, free, streets, buildings, dist, nodes, tick) >= HOUR * 2 / 3 { return (DO_VISIT, door) }
+            if door != place && time_at(people[i], door, STROLL, out, streets, buildings, dist, nodes, tick) >= HOUR * 2 / 3 { return (DO_VISIT, door) }
         }
-        if age >= 16 && pick >= 55 && pick < 85 && between(tick, 8, 22) && place != people[i].cafe && at_cafe >= HOUR / 2 { return (DO_EAT, people[i].cafe) }
+        if age >= 16 && food < STUFFED && pick >= 55 && pick < 85 && between(tick, 8, 22) && place != people[i].cafe && at_cafe >= HOUR / 2 { return (DO_EAT, people[i].cafe) }
         return (DO_PLAY, home)
     }
     (DO_REST, home)

@@ -313,3 +313,56 @@ test "nobody plans to get up at a time that has gone by, however long their way 
         assert plan.rise > hour * HOUR
     }
 }
+
+test "the parks empty in the dark, small children are in by then, and nobody has coffee on a full stomach" {
+    let t: Town = Town.new(21, 600)
+    let parks: u64 = 0
+    let children: u64 = 0
+    let coffees: u64 = 0
+    let tick: i32 = 0
+    while tick < 3 * TICKS_PER_DAY {
+        let _ = t.run(tick, tick + HOUR / 4)
+        tick += HOUR / 4
+        let clock: i32 = tick % TICKS_PER_DAY
+        for p in t.people {
+            let outside: bool = p.walking == 1 || p.place != p.home
+            if clock > DUSK + HOUR / 4 && p.walking == 0 && t.buildings[p.place.to_u64()].kind == KIND_PARK { parks += 1 }
+            if clock > 19 * HOUR && p.age < 12 && outside { children += 1 }
+            if p.walking == 1 && p.doing == DO_EAT && p.place == p.cafe && p.food > 900 { coffees += 1 }
+        }
+    }
+    assert parks == 0
+    assert children == 0
+    assert coffees == 0
+}
+
+test "on a Saturday the offices and schools are empty, and small children go to bed before the others" {
+    let t: Town = Town.new(22, 600)
+    let bedtime: i32 = TICKS_PER_DAY + 21 * HOUR + HOUR / 2
+    let _ = t.run(0, bedtime)
+    let small: i32 = 0
+    let small_asleep: i32 = 0
+    let grown: i32 = 0
+    let grown_asleep: i32 = 0
+    for p in t.people {
+        if p.age < 12 {
+            small += 1
+            if asleep(p, bedtime) { small_asleep += 1 }
+        } else if p.age >= 18 {
+            grown += 1
+            if asleep(p, bedtime) { grown_asleep += 1 }
+        }
+    }
+    assert small_asleep * 10 >= small * 8
+    assert grown_asleep * 10 < grown * 5
+    let saturday: i32 = 5 * TICKS_PER_DAY + 11 * HOUR
+    let _ = t.run(bedtime, saturday)
+    for p in t.people { if p.age < 18 || p.starts >= 7 * HOUR && p.starts <= 10 * HOUR { assert p.doing != DO_WORK && p.doing != DO_LEARN } }
+}
+
+test "a town left running for centuries does not run out of numbers" {
+    let t: Town = Town.new(23, 60)
+    let long: i32 = 140_000 * TICKS_PER_DAY
+    let _ = t.run(long, long + TICKS_PER_DAY)
+    assert counts_agree(t)
+}
