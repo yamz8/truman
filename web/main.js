@@ -252,7 +252,7 @@ function hover() {
   }
   const found = under(pointer.x, pointer.y, 9)
   map.classList.toggle("pointing", found !== null)
-  hint(found ? found.sort === "person" ? `${words.person(found.number)}: ${words.doing(found.number).now.toLowerCase()}` : words.building(found.number) : bridgeAt(...camera.toTown(pointer.x, pointer.y)))
+  hint(found ? found.sort === "person" ? `${words.person(found.number)}: ${words.doing(found.number).now}` : words.building(found.number) : bridgeAt(...camera.toTown(pointer.x, pointer.y)))
 }
 function hint(text, no = false) {
   $("hint").hidden = !text

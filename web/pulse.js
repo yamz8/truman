@@ -1,7 +1,8 @@
-// How the town is doing, in four numbers, each with what the last change did to it.
+// How the town is doing, in five numbers, each with what the last change did to it.
 const READ = [
   { name: "Way to work", about: "The average way to work or school, on foot", read: p => p.commute, unit: " min", good: -1 },
   { name: "Cut off", about: "People who have no way home", read: p => p.cutOff, unit: "", good: -1 },
+  { name: "Waiting", about: "People who stand in a street with no way on", read: p => p.waiting, unit: "", good: -1 },
   { name: "No work", about: "Grown-ups without work", read: p => p.jobless, unit: "", good: -1 },
   { name: "Joy", about: "How cheerful people are, on average", read: p => Math.round(p.joy / 10), unit: "%", good: 1 },
 ]

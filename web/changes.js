@@ -73,14 +73,13 @@ export function told([sort, ...at], { outcome, about, named }, city, words, befo
   }
   const name = words.building(about), kind = sort === "build" ? at[2] : words.plots[about].kind
   if (sort === "clear") {
-    const lost = { [KIND.home]: moved && `${people(moved)} had to move.`, [KIND.work]: duties && `${people(duties)} had to find other work.`, [KIND.school]: duties && `${people(duties)} had to find another school.` }[kind]
+    const idle = after.jobless - before.jobless
+    const lost = { [KIND.home]: moved && `${people(moved)} had to move.`, [KIND.work]: idle > 0 ? `${people(idle)} lost their work.` : duties && `${people(duties)} had to find other work.`, [KIND.school]: duties && `${people(duties)} had to find another school.` }[kind]
     return `Cleared ${name} away. ${lost || regulars && `${people(regulars)} will go somewhere else.` || ""}`.trim()
   }
-  if (kind === KIND.home) {
-    const { households, people: all } = words.living(about)
-    return `Built a home, ${name}. ${!all ? "Nobody lives there yet." : households > 1 && all > households ? `${many(households, "family", "families")} moved in.` : `${people(all)} moved in.`}`
-  }
-  const won = { [KIND.work]: duties && `${people(duties)} work there now.`, [KIND.school]: duties && `${people(duties)} learn or work there now.`, [KIND.shop]: regulars && `${people(regulars)} have a new shop.`,
-    [KIND.cafe]: regulars && `${people(regulars)} have a new café.`, [KIND.park]: regulars && `${people(regulars)} have a new park.` }[kind]
+  if (kind === KIND.home) return `Built a home, ${name}. ${moved ? `${people(moved)} moved in.` : "Nobody lives there yet."}`
+  const have = place => regulars && `${many(regulars, "person has", "people have")} a new ${place}.`
+  const won = { [KIND.work]: duties && `${many(duties, "person works", "people work")} there now.`, [KIND.school]: duties && `${many(duties, "person learns", "people learn or work")} there now.`,
+    [KIND.shop]: have("shop"), [KIND.cafe]: have("café"), [KIND.park]: have("park") }[kind]
   return `Built ${name}. ${won || ""}`.trim()
 }

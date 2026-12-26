@@ -87,3 +87,17 @@ export function wayAhead(city, i) {
   go(buildings[g + B.doorX], buildings[g + B.doorY])
   return { points, length }
 }
+
+// Whether there is any way from where person `i` is to the door of building `to`, as `is_way` in people_cut_off.blood has it.
+export function isWay(city, i, to) {
+  const { people, streets, buildings, nodeCount, dist } = city, k = i * P.size, on = n => buildings[n * B.size + B.street]
+  const from = people[k + P.walking] ? people[k + P.street] : on(people[k + P.place]), goal = on(to)
+  const ends = s => [streets[s * S.size + S.a], streets[s * S.size + S.b]]
+  return from === goal || ends(from).some(a => ends(goal).some(b => dist[a * nodeCount + b] !== FAR))
+}
+
+// Whether person `i` stands at a crossing with no way on: `is_stopped` in walk.blood.
+export function isStopped(city, i) {
+  const { people, streets } = city, k = i * P.size, s = people[k + P.street] * S.size, ahead = people[k + P.ahead]
+  return people[k + P.walking] === 1 && ahead >= 0 && people[k + P.along] === (ahead === streets[s + S.a] ? 0 : streets[s + S.length]) && !wayAhead(city, i)
+}

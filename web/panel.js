@@ -1,8 +1,8 @@
 // The panel beside the map: who somebody is and what they're up to, or what a building is and who is in it.
-import { B, KIND, P, TICKS_PER_DAY } from "./city.js"
+import { B, DO, KIND, P, TICKS_PER_DAY } from "./city.js"
 import { DOING, hex, portrait } from "./look.js"
 import { clock, KIND_NAME } from "./words.js"
-import { wayAhead } from "./ways.js"
+import { isStopped, wayAhead } from "./ways.js"
 
 const LISTED = 40
 const NEEDS = [["food", "Food"], ["energy", "Energy"], ["joy", "Joy"], ["supplies", "Supplies"]]
@@ -125,10 +125,12 @@ export class Panel {
     const { city, words, number: i } = this, p = city.people, k = i * P.size, until = p[k + P.until]
     if (p[k + P.walking]) {
       const way = wayAhead(city, i)
-      return way ? `There by about ${clock(city.tick + way.length / p[k + P.speed])}.` : "There is no way through right now."
+      if (way) return `There by about ${clock(city.tick + way.length / p[k + P.speed])}.`
+      return isStopped(city, i) ? `Turns round at about ${clock(until)}.` : "There is no way through, so they stop at the next crossing."
     }
     if (until <= city.tick || until - city.tick > TICKS_PER_DAY) return ""
-    return words.asleep(i) ? `Gets up at about ${clock(until)}.` : `Until about ${clock(until)}.`
+    if (words.asleep(i)) return `Gets up at about ${clock(until)}.`
+    return p[k + P.doing] === DO.rest && words.cutOff(i) ? `Looks again at about ${clock(until)}.` : `Until about ${clock(until)}.`
   }
 
   #building() {

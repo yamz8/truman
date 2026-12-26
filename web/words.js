@@ -1,7 +1,7 @@
 // What everybody and everything is called, and how to say what they're up to. The same city code
 // always gives the same names: they come from the seed and a number, never from chance.
 import { B, DO, KIND, MAP, P, S, TICKS_PER_DAY, seedOf } from "./city.js"
-import { Ways } from "./ways.js"
+import { Ways, isStopped, isWay } from "./ways.js"
 
 const list = text => text.trim().split(/\s*,\s*/)
 
@@ -69,6 +69,9 @@ export const KIND_NAME = { [KIND.home]: "Home", [KIND.work]: "Workplace", [KIND.
 
 export class Words {
   #households
+  // Where everybody lives, and the home they left last, or -1.
+  #homes
+  #left
   // Made while the town is still as it was drawn up, before any change to it.
   constructor(city) {
     this.city = city
@@ -84,11 +87,18 @@ export class Words {
     this.plots = []
     this.taken = { streets: new Set(), bridges: new Set(), buildings: new Set() }
     this.#families()
+    this.#homes = Int32Array.from({ length: city.count }, (_, i) => city.people[i * P.size + P.home])
+    this.#left = new Int32Array(city.count).fill(-1)
     this.grow()
   }
-  // Names whatever is new since the last change.
+  // Names whatever is new since the last change, and notes who has moved.
   grow() {
-    const { city, streets, bridges, buildings, ways } = this, b = city.buildings, s = city.streets
+    const { city, streets, bridges, buildings, ways } = this, b = city.buildings, s = city.streets, p = city.people
+    for (let i = 0, k = 0; i < city.count; i++, k += P.size) if (p[k + P.home] !== this.#homes[i]) {
+      // Who moves twice before going to see the new home still sits in the first.
+      if (p[k + P.walking] || p[k + P.place] !== this.#left[i]) this.#left[i] = this.#homes[i]
+      this.#homes[i] = p[k + P.home]
+    }
     ways.grow()
     while (streets.length < ways.long.length) streets.push(this.#name("streets", 1, streets.length, n => STREET[n % STREET.length] + (n % 7 < 4 ? " Street" : [" Road", " Lane", " Row"][n % 7 - 4])))
     for (let i = 0; i < city.streetCount; i++) if (s[i * S.size + S.bridge]) bridges[i] ??= this.#name("bridges", 7, i, n => `${BRIDGE[n % BRIDGE.length]} Bridge`)
@@ -163,16 +173,19 @@ export class Words {
     const p = this.city.people
     return this.#family(i).filter(j => j !== i && p[j * P.size + P.home] === p[i * P.size + P.home])
   }
-  // How many households live in building `n`, and how many people.
-  living(n) {
-    const { people: p, count } = this.city, found = new Set()
-    let people = 0
-    for (let i = 0, k = P.home; i < count; i++, k += P.size) if (p[k] === n) { people++; found.add(this.#households[i]) }
-    return { households: found.size, people }
-  }
   asleep(i) {
     const p = this.city.people, k = i * P.size
-    return !p[k + P.walking] && p[k + P.doing] === DO.rest && p[k + P.place] === p[k + P.home] && p[k + P.until] - this.city.tick > WAKING
+    return !p[k + P.walking] && p[k + P.doing] === DO.rest && p[k + P.until] - this.city.tick > WAKING
+  }
+  // Whether person `i` has no way home from where they are.
+  cutOff(i) { return !isWay(this.city, i, this.city.people[i * P.size + P.home]) }
+  // Whether person `i` is supposed to be at work or at school now. The days are those of `works_on` in people_choices.blood.
+  #onShift(i) {
+    const { people: p, tick } = this.city, k = i * P.size, starts = p[k + P.starts], ends = p[k + P.ends], off = Math.floor(starts / 10) % 7, today = Math.floor(tick / TICKS_PER_DAY)
+    return [today - 1, today].some(day => {
+      const weekday = (day + 7) % 7, from = day * TICKS_PER_DAY
+      return (starts >= 4200 && starts <= 6000 ? weekday < 5 : weekday !== off && weekday !== (off + 1) % 7) && tick >= from + starts && tick < from + ends + (ends < starts ? TICKS_PER_DAY : 0)
+    })
   }
   // The friend who is visiting person `i` at home now, or -1.
   #visitor(i) {
@@ -183,33 +196,52 @@ export class Words {
   // What person `i` is doing, why, and which of their needs it is for.
   doing(i) {
     const { people: p, buildings: b, tick } = this.city, k = i * P.size, place = p[k + P.place], out = p[k + P.walking] === 1, food = p[k + P.food]
-    const home = place === p[k + P.home], work = place === p[k + P.work], there = this.buildings[place], hour = tick % TICKS_PER_DAY / 600
-    const meal = hour >= 6 && hour < 10 ? "breakfast" : hour >= 11.5 && hour < 15 ? "lunch" : hour >= 17 && hour < 21 ? "dinner" : ""
+    const home = place === p[k + P.home], work = place === p[k + P.work], kind = b[place * B.size + B.kind], hour = tick % TICKS_PER_DAY / 600
+    const friend = p[k + P.friend], name = friend >= 0 ? this.person(friend) : "a friend", theirs = !home && friend >= 0 && place === p[friend * P.size + P.home]
+    const there = theirs ? `${name}’s` : this.buildings[place], moved = !home && place === this.#left[i], cut = !home && this.cutOff(i)
+    const meal = hour >= 6 && hour < 10 ? "breakfast" : hour >= 11.5 && hour < 15 ? "lunch" : hour >= 17 && hour < 21 ? "dinner" : "", dish = meal || "a bite"
+    const CUT = "The way home is cut.", MOVED = "They have just moved, and will leave soon."
+    if (isStopped(this.city, i)) return { now: "Stuck at a crossing", why: home ? CUT : `The way to ${there} is cut.`, needs: [] }
     switch (p[k + P.doing]) {
       case DO.work: return { now: out ? "Walking to work" : "At work", why: p[k + P.ends] < p[k + P.starts] ? "It’s the night shift." : "It’s a working day.", needs: [] }
       case DO.learn: return { now: out ? "Walking to school" : "In class", why: "It’s a school day.", needs: [] }
       case DO.shop: return { now: out ? `Off to ${there}` : `Shopping at ${there}`, why: "Supplies at home are low.", needs: ["supplies"] }
       case DO.eat: {
-        if (work) return { now: out ? "Walking back for lunch" : `Having ${meal || "a bite"} at ${p[k + P.age] < 18 ? "school" : "work"}`, why: "It’s the break.", needs: ["food"] }
         const why = food < HUNGRY ? "Hungry." : meal ? `Time for ${meal}.` : "Getting hungry."
-        if (home) return { now: out ? "Walking home to eat" : `Having ${meal || "a bite"} at home`, why, needs: ["food"] }
+        if (home) return { now: out ? "Walking home to eat" : `Having ${dish} at home`, why, needs: ["food"] }
+        if (moved && !out && !cut) return { now: `Having ${dish} at ${there}`, why: MOVED, needs: ["food"] }
+        if (work && this.#onShift(i)) return { now: out ? "Walking back for lunch" : `Having ${dish} at ${p[k + P.age] < 18 ? "school" : "work"}`, why: "It’s the break.", needs: ["food"] }
+        if (kind !== KIND.cafe) {
+          const host = theirs && !p[friend * P.size + P.walking] && p[friend * P.size + P.place] === place
+          return { now: out ? `Off to eat at ${there}` : `Having ${dish} ${host ? `with ${name}` : `at ${there}`}`, why: cut ? CUT : why, needs: work ? ["food"] : ["food", "joy"] }
+        }
         // At a café already, food is on the way up, so it no longer tells what they came for.
-        if (!out) return { now: `Eating at ${there}`, why: "A meal out fills you up and cheers you up.", needs: ["food", "joy"] }
+        if (!out) return { now: `Eating at ${there}`, why: cut ? CUT : "A meal out fills you up and cheers you up.", needs: ["food", "joy"] }
         return food >= FULL ? { now: `Off to ${there}`, why: "Not hungry, just in the mood for a treat.", needs: ["joy"] } : { now: `Off to eat at ${there}`, why, needs: ["food"] }
       }
-      case DO.play: return { now: home ? out ? "Walking home to relax" : "Having fun at home" : out ? `Off to ${there}` : `Out in ${there}`, why: "In need of some fun.", needs: ["joy"] }
+      case DO.play: {
+        if (moved && !out) return { now: `Having fun at ${there}`, why: cut ? CUT : MOVED, needs: ["joy"] }
+        return { now: home ? out ? "Walking home to relax" : "Having fun at home" : out ? `Off to ${there}` : `Out in ${there}`, why: "In need of some fun.", needs: ["joy"] }
+      }
       case DO.visit: {
         if (home && !out) {
           const guest = this.#visitor(i)
           return { now: guest < 0 ? "Has a friend over" : `${this.person(guest)} has come to visit`, why: "Good company.", needs: ["joy"] }
         }
-        const friend = p[k + P.friend], name = friend >= 0 ? this.person(friend) : "a friend"
+        // Whoever lived here has moved in the middle of the visit.
+        if (!theirs && !out) return { now: `Still at ${there}`, why: moved ? MOVED : `${name} has just moved.`, needs: ["joy"] }
         return { now: out ? `Off to see ${name}` : `Visiting ${name}`, why: "In need of some company.", needs: ["joy"] }
       }
     }
-    if (out) return { now: "Walking home", why: p[k + P.energy] < TIRED ? "Tired out." : hour >= 21 || hour < 5 ? "It’s getting late." : "Done for now.", needs: [] }
-    if (!home) return { now: `Stuck at ${there}`, why: "The way home is cut.", needs: ["energy"] }
+    // Resting. Who can't go home stays with a friend, at work or wherever is open: see people_cut_off.blood.
+    if (!home) {
+      if (out) return { now: `Going to stay at ${there}`, why: cut ? CUT : "The way home was cut.", needs: [] }
+      const asleep = this.asleep(i)
+      return { now: `${asleep ? "Asleep" : cut ? "Waiting" : "Still"} at ${there}`, why: cut ? CUT : !moved ? "The way home is open again." : asleep ? "They have just moved." : MOVED, needs: ["energy"] }
+    }
+    const tired = p[k + P.energy] < TIRED
+    if (out) return { now: "Walking home", why: tired ? "Tired out." : hour >= 21 || hour < 5 ? "It’s getting late." : "Done for now.", needs: [] }
     if (this.asleep(i)) return { now: "Asleep", why: "", needs: ["energy"] }
-    return { now: "Resting at home", why: p[k + P.energy] < TIRED ? "Tired out." : "Nowhere to be right now.", needs: ["energy"] }
+    return { now: "Resting at home", why: tired ? "Tired out." : "Nowhere to be right now.", needs: ["energy"] }
   }
 }
