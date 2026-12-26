@@ -182,7 +182,12 @@ export function layOut(city, seed, words, lettered) {
     const level = ways.level(s), wide = half[s] = ways.long[ways.of[s]] > (level ? MAP.w : MAP.h) * 0.55 ? 0.5 : 0.41
     const a = streets[s * S.size + S.a], z = streets[s * S.size + S.b], [x0, y0] = spot(a), [x1, y1] = spot(z), long = x1 - x0 + y1 - y0
     mark(near[level ? 0 : 1], x0, y0, x1, y1, wide)
-    for (const end of [a, z]) if (arms(end) === 1) mark(near[level ? 0 : 1], ...spot(end), ...spot(end), wide + 0.16)
+    for (const end of [a, z]) if (arms(end) === 1) {
+      // A road that ends at the edge of the map goes on into the country. Any other end has room to turn.
+      const [x, y] = spot(end), out = end === a ? -PAD - 2 : PAD + 2, edge = level ? end === a ? x : MAP.w - x : end === a ? y : MAP.h - y
+      if (edge < 2) mark(near[level ? 0 : 1], Math.min(x, x + (level ? out : 0)), Math.min(y, y + (level ? 0 : out)), Math.max(x, x + (level ? out : 0)), Math.max(y, y + (level ? 0 : out)), wide)
+      else mark(near[level ? 0 : 1], x, y, x, y, wide + 0.16)
+    }
     const across = (t0, t1, r) => level ? [x0 + t0, y0 - r, x0 + t1, y0 + r] : [x0 - r, y0 + t0, x0 + r, y0 + t1], road = wide - 0.17
         if (arms(a) > 2 && long > 2) patch(across(0.58, 0.82, road), 0xf4ede2, { fill: PATCH.zebra })
     if (arms(z) > 2 && long > 2) patch(across(long - 0.82, long - 0.58, road), 0xf4ede2, { fill: PATCH.zebra })
@@ -215,7 +220,7 @@ export function layOut(city, seed, words, lettered) {
     const t = tileAt(x / TEXELS - PAD, y / TEXELS - PAD)
     water[at] = t === TILE.water || t === TILE.bridge ? 1 : 0
   }
-  const shore = blur(water, 3, 3), deep = blur(shore, 10, 2), wetAt = (x, y) => shore[Math.min(FIELD.h - 1, Math.floor((y + PAD) * TEXELS)) * FIELD.w + Math.min(FIELD.w - 1, Math.floor((x + PAD) * TEXELS))]
+  const shore = blur(water, 3, 3), deep = blur(shore, 10, 2)
 
   // Trees wherever nothing else is, in clumps, thinning out into the country around the town.
   for (let y = -PAD + 1; y < MAP.h + PAD - 1; y++) for (let x = -PAD + 1; x < MAP.w + PAD - 1; x++) {
@@ -225,11 +230,10 @@ export function layOut(city, seed, words, lettered) {
     if (inside && tileAt(x, y) !== TILE.grass) continue
     const clump = lump(seed, x / 7, y / 7), away = inside ? 0 : Math.max(-x, -y, x - MAP.w, y - MAP.h)
     if (chance() > (inside ? 0.12 + clump * 0.75 : clump * 1.1 - 0.3 - away * 0.008)) continue
-    const tx = x + between(0.3, 0.7), ty = y + between(0.3, 0.7), open = !inside || [[1, 0], [-1, 0], [0, 1], [0, -1]].every(([dx, dy]) => tileAt(x + dx, y + dy) === TILE.grass)
-    if (wetAt(tx, ty) > 0.12) continue
+    const tx = x + between(0.3, 0.7), ty = y + between(0.3, 0.7), at = Math.floor((ty + PAD) * TEXELS) * FIELD.w + Math.floor((tx + PAD) * TEXELS), open = !inside || [[1, 0], [-1, 0], [0, 1], [0, -1]].every(([dx, dy]) => tileAt(x + dx, y + dy) === TILE.grass)
     const r = open ? between(0.34, 0.74) : between(0.24, 0.4)
+    if (shore[at] > 0.12 || Math.min(near[0][at], near[1][at]) < r) continue
     tree(tx, ty, r)
-    const at = Math.floor((ty + PAD) * TEXELS) * FIELD.w + Math.floor((tx + PAD) * TEXELS)
     for (let j = -4; j <= 4; j++) for (let i = -4; i <= 4; i++) if (wood[at + j * FIELD.w + i] !== undefined) wood[at + j * FIELD.w + i] = Math.max(wood[at + j * FIELD.w + i], r)
   }
   const shade = blur(wood, 5, 2), field = new Uint8Array(FIELD.w * FIELD.h * 4), byte = v => Math.min(255, Math.max(0, Math.round(v * 255)))
@@ -244,7 +248,7 @@ export function layOut(city, seed, words, lettered) {
   const floats = Object.fromEntries(Object.entries({ patches, blocks, small, tops, glows, bulbs }).map(([name, items]) => [name, new Float32Array(items)]))
   let tallest = 1
   for (let i = 0; i < blocks.length; i += 12) tallest = Math.max(tallest, blocks[i + 5] + blocks[i + 6])
-  return { ...floats, field, entries, half, tallest }
+  return { ...floats, field, entries, tallest }
 }
 
 // Smooth random hills between 0 and 1.
@@ -259,13 +263,16 @@ function blur(from, reach, times) {
   const { w, h } = FIELD
   let a = from, b = new Float32Array(a.length)
   const pass = (count, length, step, stride) => {
+    const part = 1 / (reach * 2 + 1), last = (length - 1) * step
     for (let line = 0; line < count; line++) {
-      const start = line * stride, at = i => a[start + Math.min(length - 1, Math.max(0, i)) * step]
-      let sum = 0
-      for (let i = -reach; i <= reach; i++) sum += at(i)
-      for (let i = 0; i < length; i++) {
-        b[start + i * step] = sum / (reach * 2 + 1)
-        sum += at(i + reach + 1) - at(i - reach)
+      const start = line * stride, end = start + last
+      let sum = a[start] * (reach + 1), ahead = start, behind = start - reach * step
+      for (let i = 0; i < reach; i++) sum += a[start + i * step]
+      ahead += reach * step
+      for (let at = start; at <= end; at += step, ahead += step, behind += step) {
+        // Beyond either end the last value goes on.
+        sum += a[ahead < end ? ahead : end] - a[behind - step > start ? behind - step : start]
+        b[at] = sum * part
       }
     }
     ;[a, b] = [b, a === from ? new Float32Array(a.length) : a]

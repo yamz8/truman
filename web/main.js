@@ -1,5 +1,5 @@
 // Runs the city and joins the map, the panel and the controls.
-import { B, City, load, MAP, P, TICKS_PER_DAY } from "./city.js"
+import { B, City, load, P, TICKS_PER_DAY } from "./city.js"
 import { Camera } from "./camera.js"
 import { Painter } from "./draw.js"
 import { daySky, lightAt } from "./light.js"

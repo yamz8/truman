@@ -1,5 +1,5 @@
 // Draws a city with WebGL2: the town as it was laid out once, and the light and the people anew every frame.
-import { B, KIND, MAP, P, S, seedOf } from "./city.js"
+import { B, KIND, MAP, P, seedOf } from "./city.js"
 import { hash } from "./words.js"
 import { lightAt } from "./light.js"
 import { lookOf, SKIN } from "./look.js"
@@ -103,8 +103,8 @@ export class Painter {
       this.looks[i] = (look.hair * SKIN.length + look.skin | (p[k + P.age] < 18 ? 128 : 0)) << 24 >>> 0
       this.#from[i * 2] = this.#to[i * 2] = p[k]
       this.#from[i * 2 + 1] = this.#to[i * 2 + 1] = p[k + 1]
-      this.#aside[i * 2] = town.entries[place * 2]
-      this.#aside[i * 2 + 1] = town.entries[place * 2 + 1]
+      this.#aside[i * 2] = town.entries[place * 2] + this.#apart(i)
+      this.#aside[i * 2 + 1] = town.entries[place * 2 + 1] + this.#apart(i)
       room[p[k + P.home]] += 0.8
       if (p[k + P.work] >= 0) room[p[k + P.work]] += 0.7
     }
@@ -121,11 +121,13 @@ export class Painter {
     gl.vertexAttribDivisor(1, 1)
     gl.bindVertexArray(null)
   }
-  // Three pictures the size of the page. The town is drawn on `stage` with a few samples to a pixel,
-  // which smooths the edges of roofs and shade, and `kept` holds the result. Every frame `now` takes a
-  // copy of that and gets the people on top; they share the depth, so buildings still hide them.
-  #size(width, height, density) {
-    const { gl, canvas } = this, samples = Math.min(density < 1.5 ? 4 : 2, gl.getInternalformatParameter(gl.RENDERBUFFER, gl.RGB8, gl.SAMPLES)[0])
+
+  // Three pictures the size of the page. The town is drawn on `stage` with two samples to a pixel,
+  // which smooths the edges of roofs and shade; four cost twice as much and look hardly better.
+  // `kept` holds the result. Every frame `now` takes a copy of that and gets the people on top. The
+  // two share their depth, so buildings still hide people.
+  #size(width, height) {
+    const { gl, canvas } = this, samples = Math.min(2, gl.getInternalformatParameter(gl.RENDERBUFFER, gl.RGB8, gl.SAMPLES)[0])
     canvas.width = width
     canvas.height = height
     for (const picture of this.pictures ?? []) gl.deleteFramebuffer(picture)
@@ -240,6 +242,9 @@ export class Painter {
     return best
   }
 
+  // People go through a door side by side, not all along one line.
+  #apart(i) { return i & 1 ? this.lane[i] : -this.lane[i] }
+
   // Puts everybody who is out, or in a park, in the list to draw.
   #gather(part, view) {
     const { people: p, count } = this.city, from = this.#from, to = this.#to, aside = this.#aside, { floats, words32, looks, lane, ids, isPark, walkers } = this
@@ -258,13 +263,17 @@ export class Painter {
         else if (Math.abs(dx) > Math.abs(dy)) { goX = 0; goY = dx > 0 ? lane[i] : -lane[i] }
         else { goX = dy > 0 ? -lane[i] : lane[i]; goY = 0 }
       } else if (isPark[place]) {
-        // Everyone in a park has a corner of their own and strolls about it.
-        const b = place * B.size, u = looks[i] >>> 24, v = i * 0.618034 % 1, w = i * 0.381966 % 1
-        goX = (parks[b + B.x] + 0.5 + (parks[b + B.w] - 1) * v + 0.4 * Math.sin(time * 9 + i + u)) * MAP.unit - p[k]
-        goY = (parks[b + B.y] + 0.5 + (parks[b + B.h] - 1) * w + 0.4 * Math.cos(time * 7 + i * 1.7)) * MAP.unit - p[k + 1]
+        // Everyone in a park has a corner of their own and strolls about it, round the pond in the middle.
+        const b = place * B.size, w = parks[b + B.w], h = parks[b + B.h], u = looks[i] >>> 24
+        goX = (w - 1) * (i * 0.754878 % 1 - 0.5) + 0.4 * Math.sin(time * 9 + i + u)
+        goY = (h - 1) * (i * 0.56984 % 1 - 0.5) + 0.4 * Math.cos(time * 7 + i * 1.7)
+        const dry = Math.max(1, w < 4 || h < 4 ? 1 : 1.2 / Math.sqrt(goX * goX + goY * goY))
+        goX = (parks[b + B.x] + w / 2 + goX * dry) * MAP.unit - p[k]
+        goY = (parks[b + B.y] + h / 2 + goY * dry) * MAP.unit - p[k + 1]
       } else {
-        goX = entries[place * 2]
-        goY = entries[place * 2 + 1]
+        const apart = this.#apart(i)
+        goX = entries[place * 2] + apart
+        goY = entries[place * 2 + 1] + apart
         if (Math.abs(goX - ax) + Math.abs(goY - ay) < 24) continue
       }
       const ease = Math.abs(goX - ax) + Math.abs(goY - ay) > 200 ? slow : quick, mx = (goX - ax) * ease, my = (goY - ay) * ease
@@ -307,7 +316,7 @@ export class Painter {
     const { gl, canvas, city, frame } = this
     if (!gl) return
     const width = Math.round(camera.width * density), height = Math.round(camera.height * density), scale = camera.scale * density
-    if (canvas.width !== width || canvas.height !== height || !this.pictures) this.#size(width, height, density)
+    if (canvas.width !== width || canvas.height !== height || !this.pictures) this.#size(width, height)
     const light = lightAt(city.tick), corners = [[0, 0], [camera.width, camera.height]].map(([x, y]) => camera.toTown(x, y)), margin = 1 + 20 / scale
     this.#gather(part, [Math.min(corners[0][0], corners[1][0]) - margin, Math.min(corners[0][1], corners[1][1]) - margin, Math.max(corners[0][0], corners[1][0]) + margin, Math.max(corners[0][1], corners[1][1]) + margin])
 
@@ -322,14 +331,16 @@ export class Painter {
     const query = this.measure && this.timer && !this.query ? gl.createQuery() : null
     if (query) gl.beginQuery(this.timer.TIME_ELAPSED_EXT, query)
     // While the view stands still only the people move from frame to frame. The light and the water
-    // are slow, so the town itself is drawn again only so often.
-    const now = performance.now()
+    // are slow, so the town itself is drawn again only so often. While the view moves there is
+    // nothing to keep, and the people go straight on the stage.
+    const now = performance.now(), on = moved ? this.stage : this.now
     if (moved || now - this.drawnAt > REDRAW) {
       this.#town(light, 1 / scale < 0.075, now)
-      this.drawnAt = now
+      if (!moved) this.#copy(this.stage, this.kept, gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
+      this.drawnAt = moved ? -Infinity : now
     }
-    this.#copy(this.kept, this.now, gl.COLOR_BUFFER_BIT)
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.now)
+    if (!moved) this.#copy(this.kept, this.now, gl.COLOR_BUFFER_BIT)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, on)
     gl.viewport(0, 0, width, height)
     gl.enable(gl.BLEND)
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
@@ -344,7 +355,7 @@ export class Painter {
       gl.disable(gl.DEPTH_TEST)
     }
     this.#paint("PATCH", "way")
-    this.#copy(this.now, null, gl.COLOR_BUFFER_BIT)
+    this.#copy(on, null, gl.COLOR_BUFFER_BIT)
     if (query) { gl.endQuery(this.timer.TIME_ELAPSED_EXT); this.query = query }
     else if (this.query && gl.getQueryParameter(this.query, gl.QUERY_RESULT_AVAILABLE)) {
       this.gpuMs = gl.getQueryParameter(this.query, gl.QUERY_RESULT) / 1e6
@@ -391,7 +402,6 @@ export class Painter {
     this.#paint("TOP", "tops")
     this.#paint("BULB", "bulbs")
     gl.disable(gl.DEPTH_TEST)
-    this.#copy(this.stage, this.kept, gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
   }
 }
 
