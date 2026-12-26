@@ -1,82 +1,445 @@
-// Draws a city on a canvas: the town once, then its light and its people every frame.
-import { B, P, MAP, KIND, TICKS_PER_DAY } from "./city.js"
+// Draws a city with WebGL2: the town as it was laid out once, and the light and the people anew every frame.
+import { B, KIND, MAP, P, seedOf } from "./city.js"
+import { hash } from "./words.js"
+import { lightAt } from "./light.js"
+import { lookOf, SKIN } from "./look.js"
+import { FIELD, layOut, NAME } from "./town.js"
+import * as SHADERS from "./shaders.js"
 
-const SCALE = 10
-const TILES = ["#2f3d38", "#3c4453", "#6b5d4a", "#2c4a66", "#2a303c", "#3f5a45"]
-const ROOFS = [["#b9654a", "#c47a55", "#a8583f", "#cf9268"], ["#6f8aa3", "#8099ae", "#5f7a94"], [], ["#d9a441"], ["#c9708f"], ["#8f7fc0"]]
 
-// A number from 0 to 1 that looks random but is always the same for the same `i`.
-function hash(i) {
-  let h = Math.imul(i ^ 0x9e3779b9, 0x85ebca6b)
-  h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d)
-  h = Math.imul(h ^ (h >>> 12), 0x297a2d39)
-  return ((h ^ (h >>> 15)) >>> 0) / 2 ** 32
-}
+// How long the picture of the town may stand while the view does, in milliseconds.
+const REDRAW = 70
 
-function paintTown(city) {
-  const c = new OffscreenCanvas(MAP.w * SCALE, MAP.h * SCALE), g = c.getContext("2d"), tiles = city.tiles
-  for (let y = 0; y < MAP.h; y++) for (let x = 0; x < MAP.w; x++) {
-    g.fillStyle = TILES[tiles[y * MAP.w + x]]
-    g.fillRect(x * SCALE, y * SCALE, SCALE, SCALE)
-  }
-  const b = city.buildings
-  for (let n = 0, i = 0; i < b.length; i += B.size, n++) {
-    const x = b[i + B.x] * SCALE, y = b[i + B.y] * SCALE, w = b[i + B.w] * SCALE, h = b[i + B.h] * SCALE, kind = b[i + B.kind]
-    if (kind === KIND.park) continue
-    const roofs = ROOFS[kind]
-    g.fillStyle = "#1b202b"
-    g.fillRect(x + 6, y + 6, w - 6, h - 6)
-    g.fillStyle = roofs[Math.floor(hash(n) * roofs.length)]
-    g.fillRect(x + 3, y + 3, w - 6, h - 6)
-  }
-  return c
-}
-
-// Lit windows, shown at night: homes where someone lives, and workplaces with a job.
-function paintLights(city) {
-  const c = new OffscreenCanvas(MAP.w * SCALE, MAP.h * SCALE), g = c.getContext("2d")
-  const b = city.buildings, p = city.people, used = new Set()
-  for (let i = 0; i < p.length; i += P.size) { used.add(p[i + P.home]); if (p[i + P.work] >= 0) used.add(p[i + P.work]) }
-  g.fillStyle = "#ffc46b"
-  for (const n of used) {
-    const i = n * B.size, x = b[i + B.x] * SCALE, y = b[i + B.y] * SCALE
-    for (let k = 0; k < 9; k++) if (hash(n * 31 + k) > 0.55) g.fillRect(x + 7 + (k % 3) * 6, y + 7 + Math.floor(k / 3) * 6, 3, 3)
-  }
-  return c
-}
-
-// How dark it is, from 0 at midday to 1 at night, with an hour and a half of dawn and of dusk.
-export function darkness(tick) {
-  const minute = (tick % TICKS_PER_DAY) / 10
-  return 1 - Math.max(0, Math.min(1, (minute - 330) / 90, (1200 - minute) / 90))
-}
+// The eight faces of a block, four corners each: x, y, the level and the face. See BLOCK in shaders.js.
+const ENDS = [[0, 0, 1, 0], [1, 0, 1, 1], [1, 1, 0, 1], [0, 1, 0, 0]]
+const CORNERS = [0, 1, 2, 3, 4, 5, 6, 7].flatMap(face => {
+  const [ax, ay, bx, by] = ENDS[face % 4], low = face < 4 ? 0 : 1
+  return [ax, ay, low, face, bx, by, low, face, bx, by, low + 1, face, ax, ay, low + 1, face]
+})
+const FACES = [0, 1, 2, 3, 4, 5, 6, 7].flatMap(face => [0, 1, 2, 0, 2, 3].map(corner => face * 4 + corner))
 
 export class Painter {
+  // Where everybody was before the last ticks and after them, and how far aside of the middle of
+  // the street they are shown, all in units. A person shown now sits between the first two.
+  #from = new Int32Array(0)
+  #to = new Int32Array(0)
+  #aside = new Float32Array(0)
+  #ticks = 0
+  shown = 0
+  walkers = new Uint32Array(7)
+  gpuMs = 0
+
   constructor(canvas) {
     this.canvas = canvas
-    canvas.width = MAP.w * SCALE
-    canvas.height = MAP.h * SCALE
-    this.g = canvas.getContext("2d", { alpha: false })
+    // The graphics chip can be taken away, by sleep for one: everything on it is then made again.
+    canvas.addEventListener("webglcontextlost", e => { e.preventDefault(); this.gl = null })
+    canvas.addEventListener("webglcontextrestored", () => { this.#start(); if (this.city) this.show(this.city, this.words) })
+    this.#start()
   }
-  show(city) {
+  #start() {
+    const gl = this.canvas.getContext("webgl2", { alpha: false, antialias: false, depth: false, stencil: false, powerPreference: "low-power" })
+    if (!gl) throw new Error("This browser can’t draw the city: it needs WebGL 2.")
+    this.programs = Object.fromEntries(Object.entries(SHADERS).map(([name, [vertex, fragment]]) => [name, program(gl, name, vertex, fragment)]))
+    this.frame = new Float32Array(28)
+    this.frameBuffer = gl.createBuffer()
+    gl.bindBufferBase(gl.UNIFORM_BUFFER, 0, this.frameBuffer)
+    gl.bufferData(gl.UNIFORM_BUFFER, this.frame.byteLength, gl.DYNAMIC_DRAW)
+    this.corners = gl.createBuffer()
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.corners)
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(CORNERS), gl.STATIC_DRAW)
+    this.faces = gl.createBuffer()
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.faces)
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(FACES), gl.STATIC_DRAW)
+    const noise = new Uint8Array(256 * 256)
+    for (let y = 0, i = 0; y < 256; y++) for (let x = 0; x < 256; x++, i++) noise[i] = grain(x, y)
+    this.textures = [
+      picture(gl, 0, gl.RGBA8, FIELD.w, FIELD.h, gl.RGBA, null, gl.LINEAR, gl.CLAMP_TO_EDGE),
+      picture(gl, 1, gl.RGBA8, FIELD.w, FIELD.h, gl.RGBA, null, gl.LINEAR, gl.CLAMP_TO_EDGE),
+      picture(gl, 2, gl.R8, 256, 256, gl.RED, noise, gl.LINEAR, gl.REPEAT),
+      picture(gl, 3, gl.R8, 2500, 1, gl.RED, null, gl.NEAREST, gl.CLAMP_TO_EDGE),
+    ]
+    this.glowTarget = gl.createFramebuffer()
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.glowTarget)
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.textures[1], 0)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+    this.crowd = gl.createVertexArray()
+    this.crowdBuffer = gl.createBuffer()
+    this.nothing = gl.createVertexArray()
+    this.pictures = this.parts = this.names = this.query = null
+    this.layers = {}
+    this.timer = gl.getExtension("EXT_disjoint_timer_query_webgl2")
+    this.gl = gl
+  }
+
+  show(city, words) {
     this.city = city
-    this.town = paintTown(city)
-    this.lights = paintLights(city)
-  }
-  draw() {
-    const { g, city } = this, dark = darkness(city.tick)
-    g.globalAlpha = 1
-    g.drawImage(this.town, 0, 0)
-    if (dark > 0) {
-      g.fillStyle = `rgba(13, 17, 34, ${dark * 0.72})`
-      g.fillRect(0, 0, this.canvas.width, this.canvas.height)
-      g.globalAlpha = dark
-      g.drawImage(this.lights, 0, 0)
-      g.globalAlpha = 1
+    this.words = words
+    const seed = seedOf(city.code), { gl } = this, town = this.town = layOut(city, seed, words, this.#letter(words.streets))
+    gl.activeTexture(gl.TEXTURE0)
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, FIELD.w, FIELD.h, gl.RGBA, gl.UNSIGNED_BYTE, town.field)
+    this.#layer("patches", town.patches, 2)
+    this.#layer("blocks", town.blocks, 3)
+    this.#layer("small", town.small, 3)
+    this.#layer("tops", town.tops, 2)
+    this.#layer("glows", town.glows, 2)
+    this.#layer("bulbs", town.bulbs, 2)
+    this.#layer("way", new Float32Array(0), 2)
+    const { count, people: p, buildings: b } = city
+    this.#from = new Int32Array(count * 2)
+    this.#to = new Int32Array(count * 2)
+    this.#aside = new Float32Array(count * 2)
+    this.lane = new Float32Array(count)
+    this.looks = new Uint32Array(count)
+    this.ids = new Int32Array(count)
+    this.packed = new ArrayBuffer(count * 12)
+    this.floats = new Float32Array(this.packed)
+    this.words32 = new Uint32Array(this.packed)
+    // How many people a building lights all its windows for: those who belong there, or a good crowd.
+    const room = this.room = new Float32Array(city.buildingCount).fill(Math.max(4, count / city.buildingCount))
+    for (let i = 0, k = 0; i < count; i++, k += P.size) {
+      const look = lookOf(seed, i, p[k + P.age]), place = p[k + P.place]
+      // Most keep to the pavement on their right, and a crowd fills the road as well.
+      this.lane[i] = MAP.unit * (0.36 - 0.24 * (hash(seed, 12, i) / 2 ** 32) ** (count > 5000 ? 1 : 2.5))
+      this.looks[i] = (look.hair * SKIN.length + look.skin | (p[k + P.age] < 18 ? 128 : 0)) << 24 >>> 0
+      this.#from[i * 2] = this.#to[i * 2] = p[k]
+      this.#from[i * 2 + 1] = this.#to[i * 2 + 1] = p[k + 1]
+      this.#aside[i * 2] = town.entries[place * 2] + this.#apart(i)
+      this.#aside[i * 2 + 1] = town.entries[place * 2 + 1] + this.#apart(i)
+      room[p[k + P.home]] += 0.8
+      if (p[k + P.work] >= 0) room[p[k + P.work]] += 0.7
     }
-    const p = city.people, k = SCALE / MAP.unit, size = city.count > 10000 ? 2 : city.count > 1000 ? 3 : 5
-    g.fillStyle = "#ffe9b8"
-    for (let i = 0; i < p.length; i += P.size)
-      if (p[i + P.walking]) g.fillRect(p[i + P.x] * k - size / 2, p[i + P.y] * k - size / 2, size, size)
+    this.isPark = Uint8Array.from({ length: city.buildingCount }, (_, n) => b[n * B.size + B.kind] === KIND.park)
+    this.lit = new Uint8Array(2500)
+    this.litAt = this.drawnAt = -Infinity
+    gl.bindVertexArray(this.crowd)
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.crowdBuffer)
+    gl.enableVertexAttribArray(0)
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 12, 0)
+    gl.vertexAttribDivisor(0, 1)
+    gl.enableVertexAttribArray(1)
+    gl.vertexAttribIPointer(1, 1, gl.UNSIGNED_INT, 12, 8)
+    gl.vertexAttribDivisor(1, 1)
+    gl.bindVertexArray(null)
   }
+
+  // Three pictures the size of the page. The town is drawn on `stage` with two samples to a pixel,
+  // which smooths the edges of roofs and shade; four cost twice as much and look hardly better.
+  // `kept` holds the result. Every frame `now` takes a copy of that and gets the people on top. The
+  // two share their depth, so buildings still hide people.
+  #size(width, height) {
+    const { gl, canvas } = this, samples = Math.min(2, gl.getInternalformatParameter(gl.RENDERBUFFER, gl.RGB8, gl.SAMPLES)[0])
+    canvas.width = width
+    canvas.height = height
+    for (const picture of this.pictures ?? []) gl.deleteFramebuffer(picture)
+    for (const part of this.parts ?? []) gl.deleteRenderbuffer(part)
+    this.parts = []
+    const part = (format, samples) => {
+      const made = gl.createRenderbuffer()
+      gl.bindRenderbuffer(gl.RENDERBUFFER, made)
+      gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, format, width, height)
+      this.parts.push(made)
+      return made
+    }
+    const picture = (samples, depth) => {
+      const made = gl.createFramebuffer(), color = part(gl.RGB8, samples)
+      gl.bindFramebuffer(gl.FRAMEBUFFER, made)
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, color)
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_STENCIL_ATTACHMENT, gl.RENDERBUFFER, depth)
+      return made
+    }
+    const depth = part(gl.DEPTH24_STENCIL8, 0)
+    this.pictures = [this.stage, this.kept, this.now] = [picture(samples, part(gl.DEPTH24_STENCIL8, samples)), picture(0, depth), picture(0, depth)]
+    this.drawnAt = -Infinity
+  }
+  #copy(from, to, what) {
+    const { gl, canvas: { width, height } } = this
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, from)
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, to)
+    gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, what, gl.NEAREST)
+  }
+  // Letters the names of the streets, one above the other, and says how wide each came out.
+  #letter(names) {
+    const { gl } = this, page = new OffscreenCanvas(NAME.wide, NAME.high * Math.max(1, names.length)), g = page.getContext("2d", { willReadFrequently: true })
+    g.font = `600 ${NAME.high * 0.72}px "Avenir Next", Avenir, "Century Gothic", "Trebuchet MS", "Adwaita Sans", sans-serif`
+    g.letterSpacing = "3px"
+    g.textBaseline = "middle"
+    g.fillStyle = "#fff"
+    const wide = names.map((name, i) => {
+      g.fillText(name.toUpperCase(), 2, (i + 0.54) * NAME.high, NAME.wide - 4)
+      return Math.min(NAME.wide, Math.ceil(g.measureText(name.toUpperCase()).width) + 4)
+    })
+    const pixels = g.getImageData(0, 0, page.width, page.height).data, ink = new Uint8Array(page.width * page.height)
+    for (let i = 0; i < ink.length; i++) ink[i] = pixels[i * 4 + 3]
+    gl.deleteTexture(this.names)
+    this.names = picture(gl, 4, gl.R8, page.width, page.height, gl.RED, ink, gl.LINEAR, gl.CLAMP_TO_EDGE)
+    return wide
+  }
+  // A buffer of things to draw many of, each `size` groups of four numbers.
+  #layer(name, items, size) {
+    const { gl } = this, layer = this.layers[name] ??= { array: gl.createVertexArray(), buffer: gl.createBuffer() }
+    gl.bindVertexArray(layer.array)
+    gl.bindBuffer(gl.ARRAY_BUFFER, layer.buffer)
+    gl.bufferData(gl.ARRAY_BUFFER, items, gl.STATIC_DRAW)
+    for (let i = 0; i < size; i++) {
+      gl.enableVertexAttribArray(i)
+      gl.vertexAttribPointer(i, 4, gl.FLOAT, false, size * 16, i * 16)
+      gl.vertexAttribDivisor(i, 1)
+    }
+    if (size === 3) {
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.faces)
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.corners)
+      gl.enableVertexAttribArray(3)
+      gl.vertexAttribPointer(3, 4, gl.FLOAT, false, 0, 0)
+    }
+    gl.bindVertexArray(null)
+    layer.count = items.length / (size * 4)
+  }
+  #paint(shader, name, vertices = 6) {
+    const { gl } = this, { array, count } = this.layers[name]
+    if (!count) return
+    gl.useProgram(this.programs[shader])
+    gl.bindVertexArray(array)
+    if (shader === "BLOCK") gl.drawElementsInstanced(gl.TRIANGLES, FACES.length, gl.UNSIGNED_SHORT, 0, count)
+    else gl.drawArraysInstanced(gl.TRIANGLES, 0, vertices, count)
+  }
+
+  // Marks the way to a door, a strip along each piece of street, and puts a frame around some lots.
+  mark(points, color, lots) {
+    const out = [], r = 0.075, unit = MAP.unit, b = this.city.buildings
+    for (let i = 1; i < points.length; i++) {
+      const [ax, ay] = points[i - 1], [bx, by] = points[i]
+      if (ax === bx && ay === by) continue
+      out.push(Math.min(ax, bx) / unit - r, Math.min(ay, by) / unit - r, Math.max(ax, bx) / unit + r, Math.max(ay, by) / unit + r, color, bx < ax || by < ay ? -1 : 0, 8, color)
+    }
+    for (const n of lots) {
+      const x = b[n * B.size + B.x], y = b[n * B.size + B.y]
+      out.push(x - 0.08, y - 0.08, x + b[n * B.size + B.w] + 0.08, y + b[n * B.size + B.h] + 0.08, 0xffffff, 0.2, 9, 0)
+    }
+    this.#layer("way", new Float32Array(out), 2)
+  }
+
+  // The city moved on by `ticks`. Drawing goes from where people were to where they are.
+  moved(ticks) {
+    const p = this.city.people, from = this.#to, to = this.#from
+    for (let i = 0, k = 0; i < to.length; i += 2, k += P.size) { to[i] = p[k]; to[i + 1] = p[k + 1] }
+    this.#from = from
+    this.#to = to
+    this.#ticks = ticks
+    this.fresh = true
+  }
+  // Where person `i` is shown, in tiles.
+  spot(i, part) {
+    const t = this.#ticks ? (this.#ticks - 1 + part) / this.#ticks : 1
+    return [0, 1].map(d => (this.#from[i * 2 + d] + (this.#to[i * 2 + d] - this.#from[i * 2 + d]) * t + this.#aside[i * 2 + d]) / MAP.unit)
+  }
+  // The person shown nearest to a spot, or -1 when nobody is within `reach` tiles.
+  personAt(x, y, reach) {
+    let best = -1, near = reach * reach
+    for (let i = 0; i < this.shown; i++) {
+      const d = (this.floats[i * 3] - x) ** 2 + (this.floats[i * 3 + 1] - y) ** 2
+      if (d < near) { near = d; best = this.ids[i] }
+    }
+    return best
+  }
+
+  // People go through a door side by side, not all along one line.
+  #apart(i) { return i & 1 ? this.lane[i] : -this.lane[i] }
+
+  // Puts everybody who is out, or in a park, in the list to draw.
+  #gather(part, view) {
+    const { people: p, count } = this.city, from = this.#from, to = this.#to, aside = this.#aside, { floats, words32, looks, lane, ids, isPark, walkers } = this
+    const { entries } = this.town, parks = this.city.buildings, ticks = this.fresh ? this.#ticks : 0, t = this.#ticks ? (this.#ticks - 1 + part) / this.#ticks : 1
+    const quick = 1 - Math.exp(-ticks * 0.16), slow = 1 - Math.exp(-ticks * 0.035), time = this.city.tick * 0.0011
+    this.fresh = false
+    walkers.fill(0)
+    let n = 0
+    for (let i = 0, k = 0, j = 0; i < count; i++, k += P.size, j += 2) {
+      const out = p[k + P.walking] === 1, place = p[k + P.place], doing = p[k + P.doing], dx = to[j] - from[j], dy = to[j + 1] - from[j + 1]
+      let ax = aside[j], ay = aside[j + 1], goX, goY
+      if (out) {
+        walkers[doing]++
+        // On the right of the way they go. Standing still they stay where they are.
+        if (dx === 0 && dy === 0) { goX = ax; goY = ay }
+        else if (Math.abs(dx) > Math.abs(dy)) { goX = 0; goY = dx > 0 ? lane[i] : -lane[i] }
+        else { goX = dy > 0 ? -lane[i] : lane[i]; goY = 0 }
+      } else if (isPark[place]) {
+        // Everyone in a park has a corner of their own and strolls about it, round the pond in the middle.
+        const b = place * B.size, w = parks[b + B.w], h = parks[b + B.h], u = looks[i] >>> 24
+        goX = (w - 1) * (i * 0.754878 % 1 - 0.5) + 0.4 * Math.sin(time * 9 + i + u)
+        goY = (h - 1) * (i * 0.56984 % 1 - 0.5) + 0.4 * Math.cos(time * 7 + i * 1.7)
+        const dry = Math.max(1, w < 4 || h < 4 ? 1 : 1.2 / Math.sqrt(goX * goX + goY * goY))
+        goX = (parks[b + B.x] + w / 2 + goX * dry) * MAP.unit - p[k]
+        goY = (parks[b + B.y] + h / 2 + goY * dry) * MAP.unit - p[k + 1]
+      } else {
+        const apart = this.#apart(i)
+        goX = entries[place * 2] + apart
+        goY = entries[place * 2 + 1] + apart
+        if (Math.abs(goX - ax) + Math.abs(goY - ay) < 24) continue
+      }
+      const ease = Math.abs(goX - ax) + Math.abs(goY - ay) > 200 ? slow : quick, mx = (goX - ax) * ease, my = (goY - ay) * ease
+      aside[j] = ax += mx
+      aside[j + 1] = ay += my
+      const x = (from[j] + dx * t + ax) / MAP.unit, y = (from[j + 1] + dy * t + ay) / MAP.unit
+      if (x < view[0] || x > view[2] || y < view[1] || y > view[3]) continue
+      let hx = dx + mx, hy = dy + my
+      const long = Math.sqrt(hx * hx + hy * hy)
+      if (long > 0.5) { hx = hx / long * 127; hy = hy / long * 127 } else if (out) { hx = 0; hy = 127 } else { hx = 127 * Math.sin(i); hy = 127 * Math.cos(i) }
+      floats[n * 3] = x
+      floats[n * 3 + 1] = y
+      words32[n * 3 + 2] = (hx & 255 | (hy & 255) << 8 | doing << 16 | looks[i]) >>> 0
+      ids[n++] = i
+    }
+    this.shown = n
+  }
+
+  // How many of the lights of every building are on: more when more people are in, fewer when it's late.
+  #lights(tick) {
+    const { gl, lit, room } = this, b = this.city.buildings, hour = tick % 14400 / 600, asleep = hour > 22.5 || hour < 5.5 ? 0.45 : 1
+    for (let n = 0, i = 0; n < room.length; n++, i += B.size) {
+      const inside = b[i + B.inside]
+      lit[n] = inside > 0 ? Math.round(255 * Math.min(1, 0.22 + 0.78 * inside / room[n] * (b[i + B.kind] === KIND.home ? asleep : 1))) : 0
+    }
+    gl.activeTexture(gl.TEXTURE3)
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 2500, 1, gl.RED, gl.UNSIGNED_BYTE, lit)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.glowTarget)
+    gl.viewport(0, 0, FIELD.w, FIELD.h)
+    gl.clearColor(0, 0, 0, 1)
+    gl.clear(gl.COLOR_BUFFER_BIT)
+    gl.enable(gl.BLEND)
+    gl.blendFunc(gl.ONE, gl.ONE)
+    this.#paint("GLOW", "glows")
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+  }
+
+  // Draws the city as `camera` sees it, `part` of the way through the last tick. `seconds` moves the water.
+  draw(camera, part, seconds, density) {
+    const { gl, canvas, city, frame } = this
+    if (!gl) return
+    const width = Math.round(camera.width * density), height = Math.round(camera.height * density), scale = camera.scale * density
+    if (canvas.width !== width || canvas.height !== height || !this.pictures) this.#size(width, height)
+    const light = lightAt(city.tick), corners = [[0, 0], [camera.width, camera.height]].map(([x, y]) => camera.toTown(x, y)), margin = 1 + 20 / scale
+    this.#gather(part, [Math.min(corners[0][0], corners[1][0]) - margin, Math.min(corners[0][1], corners[1][1]) - margin, Math.max(corners[0][0], corners[1][0]) + margin, Math.max(corners[0][1], corners[1][1]) + margin])
+
+    const [a, b, c, d] = camera.turn, kx = 2 * scale / width, ky = -2 * scale / height, { lean } = camera
+    const low = 1 - (this.town.tallest + 0.5) * lean, deep = -2 * low / (1 - low), dot = (city.count > 20000 ? 2.3 : city.count > 4000 ? 3.5 : 5) * density
+    const view = [a * kx, b * ky, c * kx, d * ky, camera.x, camera.y, camera.middle.x / camera.width * 2 - 1, 1 - camera.middle.y / camera.height * 2]
+    const moved = view.some((v, i) => Math.abs(v - frame[i]) > 1e-6)
+    frame.set([...view, lean, 0.999 - deep, deep, 1 / scale, ...light.sky, light.lamps, ...light.sun, seconds % 5000, ...light.toSun, scale,
+      ...light.cast, dot * Math.min(1.7, Math.max(1, scale / 14 / density) ** 0.5), light.lamps])
+    gl.bufferSubData(gl.UNIFORM_BUFFER, 0, frame)
+
+    const query = this.measure && this.timer && !this.query ? gl.createQuery() : null
+    if (query) gl.beginQuery(this.timer.TIME_ELAPSED_EXT, query)
+    // While the view stands still only the people move from frame to frame. The light and the water
+    // are slow, so the town itself is drawn again only so often. While the view moves there is
+    // nothing to keep, and the people go straight on the stage.
+    const now = performance.now(), on = moved ? this.stage : this.now
+    if (moved || now - this.drawnAt > REDRAW) {
+      this.#town(light, 1 / scale < 0.075, now)
+      if (!moved) this.#copy(this.stage, this.kept, gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
+      this.drawnAt = moved ? -Infinity : now
+    }
+    if (!moved) this.#copy(this.kept, this.now, gl.COLOR_BUFFER_BIT)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, on)
+    gl.viewport(0, 0, width, height)
+    gl.enable(gl.BLEND)
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
+    gl.depthMask(false)
+    if (this.shown) {
+      gl.enable(gl.DEPTH_TEST)
+      gl.useProgram(this.programs.PEOPLE)
+      gl.bindVertexArray(this.crowd)
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.crowdBuffer)
+      gl.bufferData(gl.ARRAY_BUFFER, this.floats, gl.STREAM_DRAW, 0, this.shown * 3)
+      gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, this.shown)
+      gl.disable(gl.DEPTH_TEST)
+    }
+    this.#paint("PATCH", "way")
+    this.#copy(on, null, gl.COLOR_BUFFER_BIT)
+    if (query) { gl.endQuery(this.timer.TIME_ELAPSED_EXT); this.query = query }
+    else if (this.query && gl.getQueryParameter(this.query, gl.QUERY_RESULT_AVAILABLE)) {
+      this.gpuMs = gl.getQueryParameter(this.query, gl.QUERY_RESULT) / 1e6
+      gl.deleteQuery(this.query)
+      this.query = null
+    }
+  }
+
+  // Draws all that stands still. `close` is when small things are big enough to see.
+  #town(light, close, now) {
+    const { gl, canvas } = this
+    if (light.lamps > 0 && now - this.litAt > 200) { this.#lights(this.city.tick); this.litAt = now }
+    if (light.lamps === 0) this.litAt = -Infinity
+    const blocks = shader => { this.#paint(shader, "blocks", 18); if (close) this.#paint(shader, "small", 18) }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.stage)
+    gl.viewport(0, 0, canvas.width, canvas.height)
+    gl.depthMask(true)
+    gl.clear(gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT)
+    // Buildings first: they hide a third of the ground, which then needn't be worked out.
+    gl.disable(gl.BLEND)
+    gl.enable(gl.DEPTH_TEST)
+    gl.depthFunc(gl.LEQUAL)
+    gl.enable(gl.CULL_FACE)
+    gl.frontFace(gl.CW)
+    blocks("BLOCK")
+    gl.disable(gl.CULL_FACE)
+    gl.depthMask(false)
+    gl.useProgram(this.programs.GROUND)
+    gl.bindVertexArray(this.nothing)
+    gl.drawArrays(gl.TRIANGLES, 0, 6)
+    gl.enable(gl.BLEND)
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
+    this.#paint("PATCH", "patches")
+    if (light.sun[0] > 0) {
+      gl.enable(gl.STENCIL_TEST)
+      gl.stencilFunc(gl.NOTEQUAL, 1, 255)
+      gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE)
+      gl.blendFunc(gl.DST_COLOR, gl.ZERO)
+      blocks("SHADE")
+      this.#paint("TOP_SHADE", "tops", close ? 60 : 24)
+      gl.disable(gl.STENCIL_TEST)
+      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
+    }
+    this.#paint("TOP", "tops")
+    this.#paint("BULB", "bulbs")
+    gl.disable(gl.DEPTH_TEST)
+  }
+}
+
+function program(gl, name, vertex, fragment) {
+  const made = gl.createProgram()
+  for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]]) {
+    const shader = gl.createShader(type)
+    gl.shaderSource(shader, source)
+    gl.compileShader(shader)
+    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS) && !gl.isContextLost()) throw new Error(`${name}: ${gl.getShaderInfoLog(shader)}`)
+    gl.attachShader(made, shader)
+  }
+  gl.linkProgram(made)
+  if (!gl.getProgramParameter(made, gl.LINK_STATUS) && !gl.isContextLost()) throw new Error(`${name}: ${gl.getProgramInfoLog(made)}`)
+  gl.useProgram(made)
+  gl.uniformBlockBinding(made, gl.getUniformBlockIndex(made, "Frame"), 0)
+  ;["field", "glow", "grain", "litNow", "names"].forEach((texture, unit) => gl.uniform1i(gl.getUniformLocation(made, texture), unit))
+  return made
+}
+
+function picture(gl, unit, inside, width, height, format, bytes, filter, wrap) {
+  const made = gl.createTexture()
+  gl.activeTexture(gl.TEXTURE0 + unit)
+  gl.bindTexture(gl.TEXTURE_2D, made)
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1)
+  gl.texImage2D(gl.TEXTURE_2D, 0, inside, width, height, 0, format, gl.UNSIGNED_BYTE, bytes)
+  for (const p of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, p, filter)
+  for (const p of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, p, wrap)
+  return made
+}
+
+// Soft random hills that repeat every 256 texels, in three sizes.
+function grain(x, y) {
+  let sum = 0
+  for (const [cell, weight] of [[32, 0.5], [16, 0.3], [8, 0.2]]) {
+    const wrap = 256 / cell, x0 = Math.floor(x / cell), y0 = Math.floor(y / cell), ease = t => t * t * (3 - 2 * t), u = ease(x / cell - x0), v = ease(y / cell - y0)
+    const at = (i, j) => hash(7, cell, (y0 + j) % wrap * wrap + (x0 + i) % wrap) / 2 ** 32
+    sum += weight * ((at(0, 0) * (1 - u) + at(1, 0) * u) * (1 - v) + (at(0, 1) * (1 - u) + at(1, 1) * u) * v)
+  }
+  return Math.round(sum * 255)
 }
