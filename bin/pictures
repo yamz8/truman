@@ -1,0 +1,20 @@
+#!/bin/bash
+
+# Takes the pictures for the README, off screen. Needs Omarchy, ImageMagick and bin/serve running.
+
+set -euo pipefail
+cd "$(dirname "$0")/.."
+mkdir -p pictures
+shots=$(mktemp -d)
+trap 'rm -rf "$shots"' EXIT
+
+take() {
+  local name=$1 link=$2
+  omarchy agent look page "http://127.0.0.1:8361/#$link" --size 1400x900 --after 2000 --out "$shots/$name.png"
+  magick "$shots/$name.png" -resize 1200x -quality 82 "pictures/$name.webp"
+}
+
+take morning "code=omarchy&people=10000&skip=18950"
+take person "code=omarchy&people=1000&skip=19050&person=151"
+take night "code=rotterdam&people=10000&skip=26900"
+ls -l pictures

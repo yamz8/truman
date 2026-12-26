@@ -1,0 +1,21 @@
+#!/bin/bash
+
+# Packs the town into dist/, a folder that works on any website, in any place on it.
+# It needs no server of its own: everything runs in the visitor's browser.
+
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+bin/build >/dev/null
+node bin/check.mjs
+
+rm -rf dist
+cp -r web dist
+
+# A visitor's browser must never have to ask another website for anything.
+if grep -rnE "(src|href)=\"(https?:)?//|(import|fetch|from)[ (]*[\"'\`](https?:)?//" dist --include='*.html' --include='*.js' --include='*.css'; then
+  echo "dist/ loads something from another website; see above." >&2
+  exit 1
+fi
+
+echo "dist/ is ready: $(find dist -type f | wc -l) files, $(du -sh --apparent-size dist | cut -f1)"

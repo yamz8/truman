@@ -1,13 +1,22 @@
 # Tiny City
 
-A little town in a browser tab. Every dot is a person with a home, a family, a friend and a day of their own: they work or go to school, shop, eat, play, visit each other and sleep. Click one to get to know them.
+A little town in a browser tab where everybody has a life of their own.
 
-```sh
-bin/build    # compiles the city (needs Blood and wasm-ld, from Arch's lld package)
-bin/serve    # then open http://127.0.0.1:8361
-```
+![The town at the morning rush hour, with thousands of people on their way to work and school](pictures/morning.webp)
 
-Type any word as the city code to get another town. The same code always gives the same one, and the page's link carries it.
+Every dot is a person. They have a home, a family, a friend, and a job or a school, and they decide for themselves what to do next: eat when they're hungry, shop when the cupboard is empty, go to the park, visit each other, and sleep. Nothing is scripted. The rush hour is there because thousands of people want to be somewhere at nine.
+
+Click anybody to get to know them.
+
+![A child on the way to school, with a panel that shows who they are and how they're doing](pictures/person.webp)
+
+At night the lamps come on, and most of the town goes home.
+
+![The town at night, with lit windows and streets](pictures/night.webp)
+
+## Every word is a town
+
+Type any word as the city code and you get the town that belongs to it, with its own river, streets and people. The same word always gives the same town, on every computer, so a link is all it takes to show somebody yours.
 
 | Key | Action |
 | --- | --- |
@@ -18,4 +27,20 @@ Type any word as the city code to get another town. The same code always gives t
 | 0 | See the whole town |
 | Escape | Close the panel |
 
-`blood test` tests the city, and `node bin/check.mjs` tests the built program and prints its speed.
+## Run it
+
+You need [Blood](https://github.com/anomalyco/blood) and `wasm-ld`, which is in Arch's `lld` package.
+
+```sh
+bin/build    # compiles the city
+bin/serve    # then open http://127.0.0.1:8361
+bin/pack     # packs it into dist/, to put on any website
+```
+
+## How it works
+
+The town is simulated in Blood, compiled to WebAssembly, and drawn by plain JavaScript with WebGL2. There are no libraries, and nothing is sent anywhere: it all runs in your browser.
+
+The simulation uses only whole numbers and a random number generator of its own, which is why the same code gives the same town everywhere. Every person looks up their way at each crossing, and crowded streets slow them down.
+
+`blood test` tests the town, and `node bin/check.mjs` tests the compiled program and prints how fast it is. [AGENTS.md](AGENTS.md) says which file does what, and the rules they keep.

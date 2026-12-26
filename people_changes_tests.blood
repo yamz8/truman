@@ -1,0 +1,297 @@
+namespace tinycity
+
+/// Builds `kind` in the first spot there is for it, as the page would, and returns what happened.
+fn build_somewhere(mut t: Town, kind: i32, tick: i32) -> Outcome {
+    let count: u64 = t.buildings.len()
+    t.buildings.push(Building {})
+    for n: i32 in 0..MAP_W * MAP_H {
+        let spot: i32 = n * 2003 % (MAP_W * MAP_H)
+        let outcome: Outcome = build(mut t.tiles, t.nodes, mut t.streets, mut t.buildings, count, mut t.people, t.dist, spot % MAP_W, spot / MAP_W, kind, tick)
+        if outcome.reason == POSSIBLE { return outcome }
+    }
+    t.buildings.truncate(count)
+    Outcome { reason: NO_ROOM }
+}
+
+fn clear_it(mut t: Town, which: i32, tick: i32) -> Outcome {
+    clear(mut t.tiles, t.nodes, mut t.streets, mut t.buildings, mut t.people, t.dist, which.to_u64(), tick)
+}
+
+fn clear_all(mut t: Town, kind: i32, tick: i32) { for which in all_of(t.buildings, kind) { let _ = clear_it(mut t, which, tick) } }
+
+fn pulse_of(t: Town, tick: i32) -> Pulse { pulse(t.people, t.nodes, t.streets, t.buildings, t.dist, tick) }
+
+/// For each person whether they share a home with the one before them. This never changes when families move as they should.
+fn bonds(t: Town) -> Vec<bool> {
+    let shared: Vec<bool> = []
+    for i in 0..t.people.len() { shared.push(i > 0 && t.people[i].home == t.people[i - 1].home) }
+    shared
+}
+
+fn live_in(t: Town, home: i32) -> i32 {
+    let many: i32 = 0
+    for p in t.people { if p.home == home { many += 1 } }
+    many
+}
+
+/// The building of `kind` that is theirs.
+fn place_of(p: Person, kind: i32) -> i32 { if kind == KIND_SHOP { p.shop } else if kind == KIND_CAFE { p.cafe } else if kind == KIND_PARK { p.park } else { p.work } }
+
+/// The home with the most people for its size.
+fn fullest_home(t: Town) -> i32 {
+    let best: i32 = -1
+    let most: i32 = -1
+    for home in all_of(t.buildings, KIND_HOME) {
+        let crowd: i32 = live_in(t, home) * 1000 / room_in(t.buildings[home.to_u64()])
+        if crowd > most {
+            most = crowd
+            best = home
+        }
+    }
+    best
+}
+
+test "when homes go, each family moves together, next to nobody it could be taken for, into homes with room" {
+    let t: Town = Town.new(51, 3000)
+    let before: Vec<bool> = bonds(t)
+    let tick: i32 = 0
+    for _round in 0..60 {
+        let _ = t.run(tick, tick + 97)
+        tick += 97
+        let old: i32 = fullest_home(t)
+        let many: i32 = live_in(t, old)
+        let homes: Vec<i32> = all_of(t.buildings, KIND_HOME)
+        let had: Vec<i32> = []
+        for home in homes { had.push(live_in(t, home)) }
+        let outcome: Outcome = clear_it(mut t, old, tick)
+        assert outcome.moved == many
+        // Several families never all end up in one other home.
+        let most: i32 = 0
+        for n in 0..homes.len() { most = std.num.max(most, live_in(t, homes[n]) - had[n]) }
+        assert many < 9 || most < many
+        for p in t.people { assert p.place != old && t.buildings[p.home.to_u64()].kind == KIND_HOME }
+        assert bonds(t) == before
+    }
+    assert is_sound(t)
+}
+
+test "a new home fills from the fullest, more when it's larger, and nobody is there before they walk there" {
+    let t: Town = Town.new(52, 1500)
+    let evening: i32 = 17 * HOUR
+    let _ = t.run(0, evening)
+    let bonded: Vec<bool> = bonds(t)
+    let full: i32 = fullest_home(t)
+    let had: i32 = live_in(t, full)
+    let were: Vec<Person> = t.people.clone()
+    let outcome: Outcome = build_somewhere(mut t, KIND_HOME, evening)
+    let new: i32 = outcome.number
+    assert outcome.reason == POSSIBLE && outcome.moved > 3 && outcome.moved == live_in(t, new)
+    assert live_in(t, full) < had
+    assert bonds(t) == bonded
+    assert is_sound(t)
+    let turned: i32 = 0
+    for i in 0..were.len() {
+        let p: view Person = t.people[i]
+        let was: view Person = were[i]
+        assert p.x == was.x && p.y == was.y && p.walking == was.walking && p.doing == was.doing
+        // Only those on the way home turn: to the new one.
+        let turns: bool = p.home == new && p.walking == 1 && was.place == was.home
+        assert p.place == if turns { new } else { was.place }
+        if turns { turned += 1 }
+    }
+    assert turned > 0
+    let night: i32 = 2 * TICKS_PER_DAY + 3 * HOUR
+    let _ = t.run(evening, night)
+    assert t.buildings[new.to_u64()].inside > 0
+    for p in t.people { if p.home == new { assert p.place == new || p.place == p.work } }
+
+    // The same home with four times the stories draws more.
+    let tower: i32 = outcome.moved
+    let _ = clear_it(mut t, new, night)
+    t.buildings.push(Building { kind: KIND_HOME, height: t.buildings[full.to_u64()].height * 4, ..t.buildings[full.to_u64()] })
+    let more: Outcome = Outcome {}
+    let last: u64 = t.buildings.len() - 1
+    t.buildings[last].inside = 0
+    welcome(mut t.people, t.nodes, mut t.streets, mut t.buildings, t.dist, last, night, mut more)
+    assert more.moved > tower
+}
+
+test "the last of each kind can go, and one that is built later is taken up again" {
+    let t: Town = Town.new(53, 400)
+    let tick: i32 = 9 * HOUR
+    let _ = t.run(0, tick)
+    for kind in [KIND_SHOP, KIND_CAFE, KIND_PARK, KIND_SCHOOL, KIND_WORK] {
+        clear_all(mut t, kind, tick)
+        for p in t.people { assert place_of(p, kind) == -1 || kind == KIND_SCHOOL && !is_child(p) || kind == KIND_WORK && is_child(p) }
+        assert is_sound(t)
+        let _ = t.run(tick, tick + TICKS_PER_DAY + 5 * HOUR)
+        tick += TICKS_PER_DAY + 5 * HOUR
+        for p in t.people { assert p.food > 0 }
+        let new: i32 = build_somewhere(mut t, kind, tick).number
+        assert new >= 0
+        for p in t.people {
+            if kind == KIND_WORK {
+                // Everyone of an age to work, and nobody else.
+                assert (p.work == new) == (p.age >= 18 && p.age < 66)
+                assert p.work < 0 || p.starts != p.ends
+            } else if kind == KIND_SCHOOL {
+                assert (p.work == new) == (p.age < 18)
+            } else {
+                assert place_of(p, kind) == new
+            }
+        }
+        assert is_sound(t)
+    }
+}
+
+test "a new workplace takes on some without a job and some with a long way, and a new school only children" {
+    let t: Town = Town.new(54, 3000)
+    let tick: i32 = 10 * HOUR
+    let _ = t.run(0, tick)
+    for kind in [KIND_WORK, KIND_SCHOOL] {
+        let were: Vec<Person> = t.people.clone()
+        let jobless: i32 = pulse_of(t, tick).jobless
+        let outcome: Outcome = build_somewhere(mut t, kind, tick)
+        let hired: i32 = 0
+        let changed_over: i32 = 0
+        for i in 0..were.len() {
+            let p: view Person = t.people[i]
+            assert p.place == were[i].place
+            if p.work == were[i].work { continue }
+            assert p.work == outcome.number && is_child(p) == (kind == KIND_SCHOOL) && p.starts != p.ends
+            if were[i].work < 0 { hired += 1 } else {
+                changed_over += 1
+                let home: Building = t.buildings[p.home.to_u64()]
+                let far: i32 = way_length(home, t.buildings[were[i].work.to_u64()], t.streets, t.dist, t.nodes.len())
+                assert way_length(home, t.buildings[p.work.to_u64()], t.streets, t.dist, t.nodes.len()) * 2 < far
+            }
+        }
+        assert outcome.duties == hired + changed_over
+        assert pulse_of(t, tick).jobless == jobless - hired
+        assert changed_over > 0
+        assert (hired > 0) == (kind == KIND_WORK)
+    }
+}
+
+test "when a workplace or a school goes, its people spread over others near their homes, and brothers and sisters stay together" {
+    let t: Town = Town.new(55, 3000)
+    let tick: i32 = 10 * HOUR
+    let _ = t.run(0, tick)
+    for kind in [KIND_WORK, KIND_SCHOOL] {
+        let old: i32 = -1
+        let most: i32 = 0
+        for which in all_of(t.buildings, kind) {
+            if t.buildings[which.to_u64()].inside > most {
+                most = t.buildings[which.to_u64()].inside
+                old = which
+            }
+        }
+        let theirs: Vec<u64> = []
+        for i in 0..t.people.len() { if t.people[i].work == old { theirs.push(i) } }
+        let outcome: Outcome = clear_it(mut t, old, tick)
+        assert outcome.duties == theirs.len().to_i32()
+        let new: Set<i32> = Set.new()
+        for i in theirs {
+            let _ = new.insert(t.people[i].work)
+            assert t.buildings[t.people[i].work.to_u64()].kind == kind
+            // Whoever was in is out on the street now, on the way home.
+            assert t.people[i].place == t.people[i].home || t.people[i].place != old
+            if kind == KIND_SCHOOL && t.people[i - 1].home == t.people[i].home && is_child(t.people[i - 1]) { assert t.people[i - 1].work == t.people[i].work }
+        }
+        assert theirs.len() > 20
+        assert new.len() >= if kind == KIND_WORK { 5 } else { 2 }
+        assert is_sound(t)
+    }
+}
+
+test "the pulse of the town moves the way one would think" {
+    let t: Town = Town.new(56, 1000)
+    let tick: i32 = 17 * HOUR + HOUR / 2
+    let _ = t.run(0, tick)
+    let calm: Pulse = pulse_of(t, tick)
+    assert calm.cut_off == 0 && calm.waiting == 0 && calm.jobless > 0 && calm.commute > 10
+    set_bridges(mut t, false)
+    let closed: Pulse = pulse_of(t, tick)
+    let cut: i32 = 0
+    for i in 0..1000 { if is_cut_off(t, i) { cut += 1 } }
+    assert closed.cut_off == cut && cut > 50
+    assert closed.commute > calm.commute
+    // Before anybody loses patience, those who wait are the walkers who don't move.
+    let soon: i32 = tick + 2 * TICKS_PER_MINUTE
+    let _ = t.run(tick, soon)
+    let stopped: i32 = pulse_of(t, soon).waiting
+    let were: Vec<Person> = t.people.clone()
+    let _ = t.run(soon, soon + 1)
+    let still: i32 = 0
+    for i in 0..1000 { if t.people[i].walking == 1 && were[i].walking == 1 && t.people[i].x == were[i].x && t.people[i].y == were[i].y { still += 1 } }
+    assert stopped > 0 && stopped == still
+    let _ = t.run(soon + 1, tick + HOUR)
+    assert pulse_of(t, tick + HOUR).waiting == 0
+    set_bridges(mut t, true)
+    let open: Pulse = pulse_of(t, tick + HOUR)
+    assert open.cut_off == 0 && open.commute == calm.commute
+    // Nobody has work any more, and then nowhere to buy bread.
+    clear_all(mut t, KIND_WORK, tick + HOUR)
+    let grown: i32 = 0
+    for p in t.people { if p.age >= 18 && p.age < 66 { grown += 1 } }
+    assert pulse_of(t, tick + HOUR).jobless == grown
+    let normal: Town = Town.new(56, 1000)
+    clear_all(mut t, KIND_SHOP, tick + HOUR)
+    clear_all(mut t, KIND_CAFE, tick + HOUR)
+    let later: i32 = 4 * TICKS_PER_DAY + 6 * HOUR
+    let _ = t.run(tick + HOUR, later)
+    let _ = normal.run(0, later)
+    assert pulse_of(t, later).hungry > pulse_of(normal, later).hungry
+}
+
+test "hundreds of changes at random hours leave the town sound, and nobody standing in the road" (seed: u64) {
+    let t: Town = Town.new(seed.to_u32() + 57, 200)
+    let rng: u32 = seed_stream(seed.to_u32(), 1)
+    let tick: i32 = 0
+    let made: i32 = 0
+    let roads: i32 = 0
+    let stood: Vec<i32> = Vec.filled(200, 0)
+    while made < 250 {
+        let pause: i32 = random_between(mut rng, 0, 5) * TICKS_PER_MINUTE
+        assert longest_stand(mut t, tick, tick + pause, mut stood) <= 15
+        tick += pause
+        let what: i32 = random_between(mut rng, 0, 100)
+        let (x, y) = (random_between(mut rng, 0, MAP_W), random_between(mut rng, 0, MAP_H))
+        if what < 10 {
+            // Mostly bridges, as they matter most.
+            let street: u64 = random_between(mut rng, 0, t.streets.len().to_i32()).to_u64()
+            if what < 7 { while t.streets[street].bridge == 0 { street = (street + 1) % t.streets.len() } }
+            set_open(mut t.streets, street, what % 3 == 0)
+            build_routes(t.nodes, t.streets, mut t.next, mut t.dist)
+        } else if what < 40 {
+            // Off somewhere along a street, to either side.
+            let s: Street = t.streets[random_between(mut rng, 0, t.streets.len().to_i32()).to_u64()]
+            let a: Node = t.nodes[s.a.to_u64()]
+            let along: i32 = random_between(mut rng, 0, s.length / UNIT + 1)
+            let long: i32 = random_between(mut rng, 3, 25) * if what % 2 == 0 { 1 } else { -1 }
+            let level: bool = a.y == t.nodes[s.b.to_u64()].y
+            let (x0, y0) = (a.x / UNIT + if level { along } else { 0 }, a.y / UNIT + if level { 0 } else { along })
+            if lay(mut t, x0, y0, if level { x0 } else { x0 + long }, if level { y0 + long } else { y0 }).reason != POSSIBLE { continue }
+            roads += 1
+        } else if what < 70 {
+            if clear_it(mut t, random_between(mut rng, 0, t.buildings.len().to_i32()), tick).reason != POSSIBLE { continue }
+        } else {
+            let count: u64 = t.buildings.len()
+            t.buildings.push(Building {})
+            if build(mut t.tiles, t.nodes, mut t.streets, mut t.buildings, count, mut t.people, t.dist, x, y, random_between(mut rng, 0, 6), tick).reason != POSSIBLE {
+                t.buildings.truncate(count)
+                continue
+            }
+        }
+        made += 1
+        assert is_sound(t)
+        assert made % 20 != 0 || fault(t) == ""
+    }
+    assert roads > 0
+    // Life goes on in what is left.
+    set_streets(mut t, true)
+    let night: i32 = (tick / TICKS_PER_DAY + 2) * TICKS_PER_DAY + 3 * HOUR
+    let _ = t.run(tick, night)
+    assert is_sound(t)
+    for p in t.people { assert p.place == p.home && p.walking == 0 || p.place == p.work }
+}

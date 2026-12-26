@@ -214,40 +214,6 @@ test "a tick takes someone less far through a crowd" {
     assert moved[1] > 0 && moved[1] * 2 < moved[0]
 }
 
-test "whoever can't get through turns for home, nobody is lost, and life goes on when the streets open" {
-    let t: Town = Town.new(5, 300)
-    let _ = t.run(0, 470 * TICKS_PER_MINUTE)
-    let out: u64 = 0
-    for p in t.people { if p.walking == 1 && p.place != p.home { out += 1 } }
-    for s in mut t.streets { s.open = 0 }
-    build_routes(t.nodes, t.streets, mut t.next, mut t.dist)
-    let _ = t.run(470 * TICKS_PER_MINUTE, 490 * TICKS_PER_MINUTE)
-    let patient: u64 = 0
-    for p in t.people { if p.walking == 1 && p.place != p.home { patient += 1 } }
-    assert patient > 10
-    let _ = t.run(490 * TICKS_PER_MINUTE, 660 * TICKS_PER_MINUTE)
-    let given_up: u64 = 0
-    let waiting: u64 = 0
-    let before: Vec<Person> = t.people.clone()
-    let _ = t.run(660 * TICKS_PER_MINUTE, 661 * TICKS_PER_MINUTE)
-    for i in 0..before.len() {
-        let p: view Person = t.people[i]
-        if p.walking == 0 || p.x != before[i].x || p.y != before[i].y { continue }
-        if p.place == p.home { given_up += 1 } else { waiting += 1 }
-    }
-    assert counts_agree(t)
-    assert out > 20
-    assert given_up > 10
-    assert waiting == 0
-    for s in mut t.streets { s.open = 1 }
-    build_routes(t.nodes, t.streets, mut t.next, mut t.dist)
-    let _ = t.run(661 * TICKS_PER_MINUTE, TICKS_PER_DAY + 180 * TICKS_PER_MINUTE)
-    assert counts_agree(t)
-    let home: u64 = 0
-    for p in t.people { if p.place == p.home && p.walking == 0 { home += 1 } }
-    assert home > 240
-}
-
 test "a household eats from one cupboard, and what one of them buys is for all" {
     let t: Town = Town.new(9, 400)
     let bad: u64 = 0
