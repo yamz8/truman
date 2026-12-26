@@ -122,7 +122,7 @@ priv fn move_house(mut people: [Person], first: u64, end: u64, to: i32, mut home
 }
 
 /// Building `which` has just been put up: whoever it suits makes it theirs. Nobody drops what they are doing for it.
-priv fn welcome(mut people: [Person], nodes: [Node], mut streets: [Street], mut buildings: [Building], dist: [u16], which: u64, tick: i32, mut outcome: Outcome) {
+priv fn welcome(mut people: [Person], mut memories: [Memory], nodes: [Node], mut streets: [Street], mut buildings: [Building], dist: [u16], which: u64, tick: i32, mut outcome: Outcome) {
     let kind: i32 = buildings[which].kind
     if kind == KIND_HOME { return fill_home(mut people, nodes, streets, buildings, dist, which.to_i32(), mut outcome) }
     if kind == KIND_WORK || kind == KIND_SCHOOL { return fill_desks(mut people, streets, buildings, dist, nodes.len(), which.to_i32(), mut outcome) }
@@ -228,7 +228,7 @@ priv fn take_desks(mut people: [Person], mut who: Vec<(i32, i32)>, share: u64, n
 
 /// Building `which` is about to be cleared away: everyone who lives, works or goes there finds another, or has none
 /// when it was the last. Whoever is in it comes out onto the street, and goes home with those on the way there.
-priv fn farewell(mut people: [Person], nodes: [Node], mut streets: [Street], mut buildings: [Building], dist: [u16], which: u64, tick: i32, mut outcome: Outcome) {
+priv fn farewell(mut people: [Person], mut memories: [Memory], nodes: [Node], mut streets: [Street], mut buildings: [Building], dist: [u16], which: u64, tick: i32, mut outcome: Outcome) {
     let old: i32 = which.to_i32()
     let n: u64 = nodes.len()
     let gone: Building = buildings[which]

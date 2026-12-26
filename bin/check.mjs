@@ -26,7 +26,7 @@ const settle = () => {
   tools.open(city, words)
   return { city, words, tools }
 }
-const print = ({ city, words }) => JSON.stringify([city.tick, city.checksum, [city.tiles, city.nodes, city.streets, city.buildings].map(all => all.join()), words.streets, words.bridges, words.buildings, words.ways.of])
+const print = ({ city, words }) => JSON.stringify([city.tick, city.checksum, [city.tiles, city.nodes, city.streets, city.buildings, city.memories, city.events].map(all => all.join()), words.streets, words.bridges, words.buildings, words.ways.of])
 const live = settle(), { city } = live, bridge = [...Array(city.streetCount).keys()].find(s => city.streets[s * S.size + S.bridge])
 const first = kind => [...Array(city.buildingCount).keys()].find(n => city.buildings[n * B.size + B.kind] === kind)
 const room = () => { for (let at = 0; ; at++) { const spot = [at % MAP.w, Math.floor(at / MAP.w)]; if (!city.findLot(...spot, KIND.home).reason) return spot } }

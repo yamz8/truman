@@ -1,7 +1,7 @@
 /// What the page calls. The page owns the arrays, in this module's memory, and lends them to each call.
 namespace tinycity.web
 
-/// The size in bytes of struct `which`, so the page can refuse to start when it was built for another.
+/// The size in bytes of struct `which`, so the page can refuse to start when it was built for another. For memories it is what one person has.
 @export("tc_size")
 pub fn size(which: u32) -> u32 {
     if which == 0 { return std.mem.size_of<tinycity.Node>().to_u32() }
@@ -10,7 +10,9 @@ pub fn size(which: u32) -> u32 {
     if which == 3 { return std.mem.size_of<tinycity.Person>().to_u32() }
     if which == 4 { return std.mem.size_of<tinycity.Counts>().to_u32() }
     if which == 5 { return std.mem.size_of<tinycity.Outcome>().to_u32() }
-    std.mem.size_of<tinycity.Pulse>().to_u32()
+    if which == 6 { return std.mem.size_of<tinycity.Pulse>().to_u32() }
+    if which == 7 { return std.mem.size_of<tinycity.Memory>().to_u32() * tinycity.MEMORIES.to_u32() }
+    std.mem.size_of<tinycity.Event>().to_u32()
 }
 
 @export("tc_generate")
@@ -30,12 +32,18 @@ pub fn populate(seed: u32, mut buildings: [tinycity.Building], mut people: [tiny
 
 /// Runs `ticks` ticks from tick `tick` and returns how many people were walking in the last one.
 @export("tc_run")
-pub fn run(mut people: [tinycity.Person], nodes: [tinycity.Node], mut streets: [tinycity.Street], mut buildings: [tinycity.Building], next: [u8], dist: [u16], tick: i32, ticks: i32) -> u32 {
+pub fn run(mut people: [tinycity.Person], mut memories: [tinycity.Memory], mut events: [tinycity.Event], tiles: [u8], nodes: [tinycity.Node], mut streets: [tinycity.Street], mut buildings: [tinycity.Building], mut next: [u8], mut dist: [u16], seed: u32, tick: i32, ticks: i32) -> u32 {
     let walking: u32 = 0
     for t in 0..ticks {
-        walking = tinycity.step(mut people, nodes, mut streets, mut buildings, next, dist, tick + t)
+        walking = tinycity.pass(mut people, mut memories, mut events, tiles, nodes, mut streets, mut buildings, mut next, mut dist, seed, tick + t)
     }
     walking
+}
+
+/// Calls for an event of `kind`, in building `place` when it needs one. Returns the reason.
+@export("tc_call_event")
+pub fn call_event(mut events: [tinycity.Event], buildings: [tinycity.Building], kind: i32, place: i32, tick: i32) -> i32 {
+    tinycity.call_event(mut events, buildings, kind, place, tick)
 }
 
 /// Where a building of `kind` would stand around tile `x`, `y`. Returns the reason, and the lot in `lot`.
@@ -47,13 +55,13 @@ pub fn find_lot(tiles: [u8], nodes: [tinycity.Node], streets: [tinycity.Street],
 }
 
 @export("tc_build")
-pub fn build(mut tiles: [u8], nodes: [tinycity.Node], mut streets: [tinycity.Street], mut buildings: [tinycity.Building], count: u32, mut people: [tinycity.Person], dist: [u16], x: i32, y: i32, kind: i32, tick: i32, mut outcome: [tinycity.Outcome]) {
-    outcome[0] = tinycity.build(mut tiles, nodes, mut streets, mut buildings, count.to_u64(), mut people, dist, x, y, kind, tick)
+pub fn build(mut tiles: [u8], nodes: [tinycity.Node], mut streets: [tinycity.Street], mut buildings: [tinycity.Building], count: u32, mut people: [tinycity.Person], mut memories: [tinycity.Memory], dist: [u16], x: i32, y: i32, kind: i32, tick: i32, mut outcome: [tinycity.Outcome]) {
+    outcome[0] = tinycity.build(mut tiles, nodes, mut streets, mut buildings, count.to_u64(), mut people, mut memories, dist, x, y, kind, tick)
 }
 
 @export("tc_clear")
-pub fn clear(mut tiles: [u8], nodes: [tinycity.Node], mut streets: [tinycity.Street], mut buildings: [tinycity.Building], mut people: [tinycity.Person], dist: [u16], which: u32, tick: i32, mut outcome: [tinycity.Outcome]) {
-    outcome[0] = tinycity.clear(mut tiles, nodes, mut streets, mut buildings, mut people, dist, which.to_u64(), tick)
+pub fn clear(mut tiles: [u8], nodes: [tinycity.Node], mut streets: [tinycity.Street], mut buildings: [tinycity.Building], mut people: [tinycity.Person], mut memories: [tinycity.Memory], dist: [u16], which: u32, tick: i32, mut outcome: [tinycity.Outcome]) {
+    outcome[0] = tinycity.clear(mut tiles, nodes, mut streets, mut buildings, mut people, mut memories, dist, which.to_u64(), tick)
 }
 
 @export("tc_set_open")

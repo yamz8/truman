@@ -7,6 +7,9 @@ pub struct Town {
     streets: Vec<Street>
     buildings: Vec<Building>
     people: Vec<Person>
+    memories: Vec<Memory>
+    events: Vec<Event>
+    seed: u32
     next: Vec<u8>
     dist: Vec<u16>
 }
@@ -18,6 +21,9 @@ pub fn Town.new(seed: u32, people: u64) -> Town {
         streets: Vec.filled(MAX_STREETS, Street {})
         buildings: Vec.filled(MAX_BUILDINGS, Building {})
         people: Vec.filled(people, Person {})
+        memories: Vec.filled(people * MEMORIES, Memory {})
+        events: Vec.filled(MAX_EVENTS, Event {})
+        seed
         next: []
         dist: []
     }
@@ -37,7 +43,7 @@ pub fn Town.new(seed: u32, people: u64) -> Town {
 pub fn Town.run(mut t: Town, from: i32, to: i32) -> u32 {
     let walking: u32 = 0
     for tick in from..to {
-        walking = step(mut t.people, t.nodes, mut t.streets, mut t.buildings, t.next, t.dist, tick)
+        walking = pass(mut t.people, mut t.memories, mut t.events, t.tiles, t.nodes, mut t.streets, mut t.buildings, mut t.next, mut t.dist, t.seed, tick)
     }
     walking
 }

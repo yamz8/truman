@@ -1,0 +1,21 @@
+/// What people remember of their lives.
+namespace tinycity
+
+/// How much a memory matters. People forget what matters least first, and of that the oldest.
+priv fn weight_of(what: i32) -> i32 {
+    if what == MEM_NONE { return 0 }
+    if what == MEM_VISIT || what == MEM_MISSED || what == MEM_LATE || what == MEM_HUNGRY || what == MEM_MARKET || what == MEM_TRIED { return 1 }
+    if what == MEM_FESTIVAL || what == MEM_DUTY || what == MEM_HOSTED || what == MEM_TURNED_OUT { return 2 }
+    3
+}
+
+/// Person `i` will remember this.
+pub fn remember(mut memories: [Memory], i: u64, memory: Memory) {
+    let slot: u64 = i * MEMORIES
+    for at in i * MEMORIES..(i + 1) * MEMORIES {
+        let old: Memory = memories[at]
+        let least: Memory = memories[slot]
+        if weight_of(old.what) < weight_of(least.what) || weight_of(old.what) == weight_of(least.what) && old.tick < least.tick { slot = at }
+    }
+    memories[slot] = memory
+}

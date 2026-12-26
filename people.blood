@@ -4,8 +4,14 @@ namespace tinycity
 /// Everyone's needs change once in this many ticks. A few people are due every tick, so no tick is slow.
 pub const TICKS_PER_CHANGE: i32 = 60
 
+/// The town through one tick: first what happens in it, then everybody. Returns how many are out walking.
+pub fn pass(mut people: [Person], mut memories: [Memory], mut events: [Event], tiles: [u8], nodes: [Node], mut streets: [Street], mut buildings: [Building], mut next: [u8], mut dist: [u16], seed: u32, tick: i32) -> u32 {
+    if pass_events(mut events, tiles, nodes, mut streets, buildings, seed, tick) { build_routes(nodes, streets, mut next, mut dist) }
+    step(mut people, mut memories, mut events, nodes, mut streets, mut buildings, next, dist, tick)
+}
+
 /// Moves everyone on by one tick. Returns how many are out walking.
-pub fn step(mut people: [Person], nodes: [Node], mut streets: [Street], mut buildings: [Building], next: [u8], dist: [u16], tick: i32) -> u32 {
+priv fn step(mut people: [Person], mut memories: [Memory], mut events: [Event], nodes: [Node], mut streets: [Street], mut buildings: [Building], next: [u8], dist: [u16], tick: i32) -> u32 {
     let due: u64 = (tick % TICKS_PER_CHANGE).to_u64()
     while due < people.len() {
         change_needs(mut people, due, tick)
@@ -19,12 +25,12 @@ pub fn step(mut people: [Person], nodes: [Node], mut streets: [Street], mut buil
             let y: i32 = people[i].y
             let pace: i32 = crowded_pace(people[i].speed, streets[people[i].street.to_u64()])
             if walk(mut people[i], pace, nodes, mut streets, mut buildings, next, dist) {
-                arrive(mut people, i, streets, buildings, dist, nodes.len(), tick)
+                arrive(mut people, mut memories, mut events, i, streets, buildings, dist, nodes.len(), tick)
             } else if people[i].x == x && people[i].y == y {
-                wait(mut people, i, nodes, mut streets, buildings, dist, tick)
+                wait(mut people, mut memories, i, nodes, mut streets, buildings, dist, tick)
             }
         } else if tick >= people[i].until {
-            decide(mut people, i, nodes, mut streets, mut buildings, dist, tick)
+            decide(mut people, mut memories, events, i, nodes, mut streets, mut buildings, dist, tick)
         }
     }
     walking

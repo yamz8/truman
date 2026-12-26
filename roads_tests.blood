@@ -10,6 +10,9 @@ fn drawn(rows: [str]) -> Town {
         streets: Vec.filled(MAX_STREETS, Street {})
         buildings: []
         people: []
+        memories: []
+        events: []
+        seed: 1
         next: []
         dist: []
     }
@@ -206,7 +209,7 @@ fn make_room(mut t: Town, from: Point, to: Point, tick: i32) {
         let b: Building = t.buildings[i]
         let in_x: bool = std.num.max(from.x, to.x) >= b.x && std.num.min(from.x, to.x) < b.x + b.w
         let in_y: bool = std.num.max(from.y, to.y) >= b.y && std.num.min(from.y, to.y) < b.y + b.h
-        if in_x && in_y { let _ = clear(mut t.tiles, t.nodes, mut t.streets, mut t.buildings, mut t.people, t.dist, i, tick) }
+        if in_x && in_y { let _ = clear(mut t.tiles, t.nodes, mut t.streets, mut t.buildings, mut t.people, mut t.memories, t.dist, i, tick) }
     }
 }
 

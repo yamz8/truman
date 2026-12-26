@@ -29,7 +29,7 @@ test "every building can be cleared away at any hour but the last home, and nobo
         tick += 37
         let kind: i32 = t.buildings[i].kind
         let last: bool = kind == KIND_HOME && all_of(t.buildings, KIND_HOME).len() == 1
-        let outcome: Outcome = clear(mut t.tiles, t.nodes, mut t.streets, mut t.buildings, mut t.people, t.dist, i, tick)
+        let outcome: Outcome = clear(mut t.tiles, t.nodes, mut t.streets, mut t.buildings, mut t.people, mut t.memories, t.dist, i, tick)
         assert outcome.reason == if last { LAST_HOME } else { POSSIBLE }
         if i % 40 == 0 { assert is_sound(t) }
     }
@@ -48,7 +48,7 @@ test "buildings go up only on grass beside a street, and the town stays sound" {
         let x: i32 = spot % MAP_W
         let y: i32 = spot / MAP_W
         let ground: u8 = t.tiles[tile_at(x, y)]
-        let outcome: Outcome = build(mut t.tiles, t.nodes, mut t.streets, mut t.buildings, count, mut t.people, t.dist, x, y, n % 6, 0)
+        let outcome: Outcome = build(mut t.tiles, t.nodes, mut t.streets, mut t.buildings, count, mut t.people, mut t.memories, t.dist, x, y, n % 6, 0)
         if outcome.reason != POSSIBLE { continue }
         assert ground == TILE_GRASS
         let b: Building = t.buildings[count]

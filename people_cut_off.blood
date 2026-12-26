@@ -82,7 +82,7 @@ priv fn is_astray(people: [Person], i: u64) -> bool {
 }
 
 /// Person `i` stands at a crossing with no way on. They look round for a few minutes, in case it opens. Then they turn round.
-priv fn wait(mut people: [Person], i: u64, nodes: [Node], mut streets: [Street], buildings: [Building], dist: [u16], tick: i32) {
+priv fn wait(mut people: [Person], mut memories: [Memory], i: u64, nodes: [Node], mut streets: [Street], buildings: [Building], dist: [u16], tick: i32) {
     if tick < people[i].until {
         let patience: i32 = (3 + (people[i].age * 37 + people[i].speed * 11) % 8) * TICKS_PER_MINUTE
         people[i].until = std.num.min(people[i].until, tick + patience)
@@ -130,7 +130,7 @@ priv fn way_out(from: i32, climb: bool, nodes: [Node], streets: [Street], buildi
             if link < 0 { continue }
             let street: Street = streets[link.to_u64()]
             let to: i32 = other_end(street, node)
-            if to == from || by[to.to_u64()] >= 0 || street.bridge == 1 && street.open == 0 && !climb { continue }
+            if to == from || by[to.to_u64()] >= 0 || street.bridge == 1 && !is_open(street) && !climb { continue }
             by[to.to_u64()] = if node == from { link } else { by[node.to_u64()] }
             found.push(to)
         }

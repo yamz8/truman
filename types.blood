@@ -59,7 +59,8 @@ pub struct Node {
 }
 
 /// A straight street between two nodes, a whole number of tiles long. `a` is the west or north end.
-/// `load` counts the people on it now.
+/// `load` counts the people on it now. `open` is 0 when it was closed by hand, and `wet` is 1 while the
+/// river stands on it: `is_open` asks for both.
 @repr(C)
 @derive(Copy, Eq, Show)
 pub struct Street {
@@ -69,7 +70,11 @@ pub struct Street {
     open: i32 = 1
     bridge: i32 = 0
     load: i32 = 0
+    wet: i32 = 0
 }
+
+/// Whether people can walk through a street.
+pub fn is_open(street: Street) -> bool { street.open == 1 && street.wet == 0 }
 
 /// A building or a park on its lot, in tiles. Its door is on `street`, `along` units from end `a`.
 /// `inside` counts the people in it now.
@@ -122,6 +127,85 @@ pub struct Person {
     rng: u32 = 1
 }
 
+/// How many things each person remembers. The memories of all stand in one array, person after person.
+pub const MEMORIES: u64 = 16
+
+/// Something that really happened to a person. `what` says what `place`, a building, and `other` are.
+/// The slots of a person are in no order, and in an empty one `what` is `MEM_NONE`.
+@repr(C)
+@derive(Copy, Eq, Show)
+pub struct Memory {
+    tick: i32 = 0
+    what: i32 = 0
+    place: i32 = -1
+    other: i32 = -1
+}
+
+pub const MEM_NONE: i32 = 0
+/// Got the home `place`, after living in building `other`.
+pub const MEM_MOVED: i32 = 1
+/// Got work or a school at `place`. `other` is where they were before, or -1.
+pub const MEM_DUTY: i32 = 2
+/// Lost work or school when `place` was cleared, and there was no other.
+pub const MEM_IDLE: i32 = 3
+/// Was in `place` when it was cleared away.
+pub const MEM_TURNED_OUT: i32 = 4
+/// Could not get home any more. `place` is where they were, or -1 in the street, and `other` the street that cut the way, or -1.
+pub const MEM_CUT_OFF: i32 = 5
+/// Spent the night at `place`, as there was no way home. `other` is the friend who lives there, or -1.
+pub const MEM_STAYED: i32 = 6
+/// Person `other` had no way home and spent the night with them, at `place`.
+pub const MEM_HOSTED: i32 = 7
+/// Came home to `place` again after `other` hours of being cut off.
+pub const MEM_HOME_AGAIN: i32 = 8
+/// Spent time with person `other`, their friend, at `place`: a visit to them, or by them.
+pub const MEM_VISIT: i32 = 9
+/// Came to see person `other` at `place`, and nobody was in.
+pub const MEM_MISSED: i32 = 10
+/// Came to `place`, their work or school, `other` minutes late.
+pub const MEM_LATE: i32 = 11
+/// Went to `place`, which had not been there long, for the first time.
+pub const MEM_TRIED: i32 = 12
+/// Went to bed hungry, or found nothing to eat at `place`.
+pub const MEM_HUNGRY: i32 = 13
+/// Was at the festival in `place`. `other` is a friend who was there too, or -1.
+pub const MEM_FESTIVAL: i32 = 14
+/// Shopped at the market in `place`.
+pub const MEM_MARKET: i32 = 15
+/// Became friends with person `other` at `place`.
+pub const MEM_FRIEND: i32 = 16
+
+/// What can happen in a town, by itself or because the player calls for it.
+pub const EVENT_NONE: i32 = 0
+/// An evening of music and lights in the park `place`.
+pub const EVENT_FESTIVAL: i32 = 1
+/// Stalls in the park `place`, from the morning on.
+pub const EVENT_MARKET: i32 = 2
+/// The river rises over its banks and stands on bridges and the streets beside it. `place` is -1.
+pub const EVENT_FLOOD: i32 = 3
+
+pub const TO_COME: i32 = 0
+pub const NOW: i32 = 1
+pub const OVER: i32 = 2
+
+/// There are this many slots for events. A new one takes the place of the one that has been over the longest.
+pub const MAX_EVENTS: u64 = 32
+
+/// One event, from tick `starts` up to `ends`. People and the newspaper know of it from tick `told` on. `guests` counts
+/// who came. `level` is how far the river has risen, from 0 to 1000.
+@repr(C)
+@derive(Copy, Eq, Show)
+pub struct Event {
+    kind: i32 = 0
+    place: i32 = -1
+    told: i32 = 0
+    starts: i32 = 0
+    ends: i32 = 0
+    state: i32 = 0
+    guests: i32 = 0
+    level: i32 = 0
+}
+
 /// How much of each array `generate` filled.
 @repr(C)
 @derive(Copy, Eq, Show)
@@ -145,6 +229,9 @@ pub const TOO_MANY: i32 = 5
 pub const LAST_HOME: i32 = 6
 /// A road has to run straight from one street to another.
 pub const NOT_A_ROAD: i32 = 7
+/// An event needs a park, and there is one of its kind already.
+pub const NO_PARK: i32 = 8
+pub const NOT_NOW: i32 = 9
 
 /// What a change to the town did. `number` is the new building or street, or -1. The rest count the
 /// people who moved house, who got or lost a job or a school, and who have another shop, cafe or park.

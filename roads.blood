@@ -145,6 +145,7 @@ priv fn split(mut nodes: [Node], mut streets: [Street], mut buildings: [Building
         if across { p.ahead = node }
     }
     streets[second.to_u64()].open = old.open
+    streets[second.to_u64()].wet = old.wet
     streets[second.to_u64()].load = moved
     streets[which.to_u64()] = Street { b: node, length: cut, load: old.load - moved, ..old }
 }
@@ -175,7 +176,7 @@ priv fn parts_of(nodes: [Node], streets: [Street]) -> Vec<i32> {
         for s in streets {
             let a: i32 = part[s.a.to_u64()]
             let b: i32 = part[s.b.to_u64()]
-            if s.open == 0 || a == b { continue }
+            if !is_open(s) || a == b { continue }
             part[s.a.to_u64()] = std.num.min(a, b)
             part[s.b.to_u64()] = std.num.min(a, b)
             changed = true

@@ -18,7 +18,7 @@ pub fn build_routes(nodes: [Node], streets: [Street], mut next: [u8], mut dist: 
             let link: i32 = nodes[i].links[d]
             if link < 0 { continue }
             let street: Street = streets[link.to_u64()]
-            if street.open == 0 { continue }
+            if !is_open(street) { continue }
             let to: u64 = i * n + other_end(street, i.to_i32()).to_u64()
             let tiles: u16 = (street.length / UNIT).to_u16()
             if tiles < dist[to] {

@@ -115,12 +115,12 @@ priv fn curfew(p: Person, tick: i32) -> i32 {
 }
 
 /// Sends person `i` to `to`, to do `doing` there. False, and nothing happens, when there is no way.
-priv fn go(mut people: [Person], i: u64, to: i32, doing: i32, nodes: [Node], mut streets: [Street], mut buildings: [Building], dist: [u16], tick: i32) -> bool {
+priv fn go(mut people: [Person], mut memories: [Memory], events: [Event], i: u64, to: i32, doing: i32, nodes: [Node], mut streets: [Street], mut buildings: [Building], dist: [u16], tick: i32) -> bool {
     let long: i32 = trip(people[i], people[i].place, to, streets, buildings, dist, nodes.len())
     if long == NO_TRIP { return false }
     people[i].doing = doing
     if to == people[i].place {
-        start_on(mut people, i, streets, buildings, dist, nodes.len(), tick)
+        start_on(mut people, mut memories, events, i, streets, buildings, dist, nodes.len(), tick)
     } else {
         people[i].until = tick + long + PATIENCE
         set_out(mut people[i], to, nodes, mut streets, mut buildings, dist)
@@ -129,13 +129,14 @@ priv fn go(mut people: [Person], i: u64, to: i32, doing: i32, nodes: [Node], mut
 }
 
 /// Person `i` has just come in at the door they were walking to.
-priv fn arrive(mut people: [Person], i: u64, streets: [Street], buildings: [Building], dist: [u16], nodes: u64, tick: i32) {
+priv fn arrive(mut people: [Person], mut memories: [Memory], mut events: [Event], i: u64, streets: [Street], buildings: [Building], dist: [u16], nodes: u64, tick: i32) {
     if people[i].place == people[i].home { unpack(mut people, i) }
-    start_on(mut people, i, streets, buildings, dist, nodes, tick)
+    join_event(mut people, mut memories, mut events, i, tick)
+    start_on(mut people, mut memories, events, i, streets, buildings, dist, nodes, tick)
 }
 
 /// Person `i` starts on what they came for. This says until when.
-priv fn start_on(mut people: [Person], i: u64, streets: [Street], buildings: [Building], dist: [u16], nodes: u64, tick: i32) {
+priv fn start_on(mut people: [Person], mut memories: [Memory], events: [Event], i: u64, streets: [Street], buildings: [Building], dist: [u16], nodes: u64, tick: i32) {
     let plan: Plans = plans(people, i, streets, buildings, dist, nodes, tick)
     let rng: u32 = people[i].rng
     let doing: i32 = people[i].doing
@@ -154,7 +155,12 @@ priv fn start_on(mut people: [Person], i: u64, streets: [Street], buildings: [Bu
         return
     }
     let limit: i32 = std.num.min(plan.leave, std.num.min(plan.bed, curfew(people[i], tick)) - plan.back)
-    if doing == DO_PLAY && people[i].place != people[i].home { limit = std.num.min(limit, tick - tick % TICKS_PER_DAY + DUSK) }
+    let last: i32 = event_end(events, people[i].place)
+    if last >= 0 && doing != DO_VISIT {
+        limit = std.num.min(limit, last)
+    } else if doing == DO_PLAY && people[i].place != people[i].home {
+        limit = std.num.min(limit, tick - tick % TICKS_PER_DAY + DUSK)
+    }
     let minutes: i32 = if doing == DO_EAT {
         std.num.clamp((1000 - people[i].food) / 12, 18, 48)
     } else if doing == DO_SHOP {
@@ -174,7 +180,7 @@ priv fn start_on(mut people: [Person], i: u64, streets: [Street], buildings: [Bu
         people[i].until = std.num.max(std.num.min(until, limit), tick + 5 * TICKS_PER_MINUTE)
     }
     people[i].rng = rng
-    if doing == DO_VISIT { keep_company(mut people, i, streets, buildings, dist, nodes, tick) }
+    if doing == DO_VISIT { keep_company(mut people, mut memories, i, streets, buildings, dist, nodes, tick) }
 }
 
 /// Whether person `i` is at home and has time for a visitor now.
@@ -184,12 +190,15 @@ priv fn is_in(people: [Person], i: u64, tick: i32) -> bool {
 
 /// Person `i` is at their friend's door. A friend who is in stays with them for as long as they both
 /// can; when nobody is in, the visit is over soon.
-priv fn keep_company(mut people: [Person], i: u64, streets: [Street], buildings: [Building], dist: [u16], nodes: u64, tick: i32) {
+priv fn keep_company(mut people: [Person], mut memories: [Memory], i: u64, streets: [Street], buildings: [Building], dist: [u16], nodes: u64, tick: i32) {
     let friend: u64 = people[i].friend.to_u64()
     if !is_in(people, friend, tick) {
         people[i].until = tick + 5 * TICKS_PER_MINUTE
+        remember(mut memories, i, Memory { tick, what: MEM_MISSED, place: people[i].place, other: people[i].friend })
         return
     }
+    remember(mut memories, i, Memory { tick, what: MEM_VISIT, place: people[i].place, other: people[i].friend })
+    remember(mut memories, friend, Memory { tick, what: MEM_VISIT, place: people[i].place, other: i.to_i32() })
     let plan: Plans = plans(people, friend, streets, buildings, dist, nodes, tick)
     let limit: i32 = std.num.max(std.num.min(plan.leave, plan.bed), tick + 5 * TICKS_PER_MINUTE)
     let until: i32 = std.num.min(people[i].until, limit)
@@ -199,7 +208,7 @@ priv fn keep_company(mut people: [Person], i: u64, streets: [Street], buildings:
 }
 
 /// Person `i`, who is inside a building and done with the last thing, starts on the next.
-priv fn decide(mut people: [Person], i: u64, nodes: [Node], mut streets: [Street], mut buildings: [Building], dist: [u16], tick: i32) {
+priv fn decide(mut people: [Person], mut memories: [Memory], events: [Event], i: u64, nodes: [Node], mut streets: [Street], mut buildings: [Building], dist: [u16], tick: i32) {
     let n: u64 = nodes.len()
     let plan: Plans = plans(people, i, streets, buildings, dist, n, tick)
     let base: i32 = plan.base
@@ -216,16 +225,16 @@ priv fn decide(mut people: [Person], i: u64, nodes: [Node], mut streets: [Street
         if people[i].doing == duty && plan.end - tick > HOUR && people[i].food < 900 {
             // Lunch: at a cafe if theirs is round the corner, or else where they are.
             let near: bool = trip(people[i], place, people[i].cafe, streets, buildings, dist, n) < HOUR / 4
-            if near && people[i].age >= 18 && between(tick, 7, 22) && go(mut people, i, people[i].cafe, DO_EAT, nodes, mut streets, mut buildings, dist, tick) { return }
-            let _ = go(mut people, i, place, DO_EAT, nodes, mut streets, mut buildings, dist, tick)
+            if near && people[i].age >= 18 && between(tick, 7, 22) && go(mut people, mut memories, events, i, people[i].cafe, DO_EAT, nodes, mut streets, mut buildings, dist, tick) { return }
+            let _ = go(mut people, mut memories, events, i, place, DO_EAT, nodes, mut streets, mut buildings, dist, tick)
         } else {
-            let _ = go(mut people, i, place, duty, nodes, mut streets, mut buildings, dist, tick)
+            let _ = go(mut people, mut memories, events, i, place, duty, nodes, mut streets, mut buildings, dist, tick)
         }
         return
     }
-    if !cut && is_astray(people, i) && go(mut people, i, base, DO_REST, nodes, mut streets, mut buildings, dist, tick) { return }
+    if !cut && is_astray(people, i) && go(mut people, mut memories, events, i, base, DO_REST, nodes, mut streets, mut buildings, dist, tick) { return }
     if tick + slack >= plan.leave && plan.end - tick > HOUR + plan.start - plan.leave {
-        if go(mut people, i, people[i].work, duty, nodes, mut streets, mut buildings, dist, tick) { return }
+        if go(mut people, mut memories, events, i, people[i].work, duty, nodes, mut streets, mut buildings, dist, tick) { return }
     }
 
     if tick + plan.back + slack >= plan.bed {
@@ -234,7 +243,7 @@ priv fn decide(mut people: [Person], i: u64, nodes: [Node], mut streets: [Street
             // Children are not sent out into the night when the way opens.
             people[i].until = if cut && people[i].age >= 18 { std.num.min(plan.rise, tick + LIGHT_SLEEP) } else { plan.rise } + slack
         } else {
-            let _ = go(mut people, i, base, if people[i].food < HUNGRY / 2 { DO_EAT } else { DO_REST }, nodes, mut streets, mut buildings, dist, tick)
+            let _ = go(mut people, mut memories, events, i, base, if people[i].food < HUNGRY / 2 { DO_EAT } else { DO_REST }, nodes, mut streets, mut buildings, dist, tick)
         }
         return
     }
@@ -247,9 +256,9 @@ priv fn decide(mut people: [Person], i: u64, nodes: [Node], mut streets: [Street
         people[i].until = std.num.min(tick + HOUR + slack, free)
         return
     }
-    let (wish, to) = wish_of(people, i, plan, free, roll, streets, buildings, dist, n, tick)
-    if !go(mut people, i, to, wish, nodes, mut streets, mut buildings, dist, tick) {
-        let _ = go(mut people, i, base, DO_REST, nodes, mut streets, mut buildings, dist, tick)
+    let (wish, to) = wish_of(people, events, i, plan, free, roll, streets, buildings, dist, n, tick)
+    if !go(mut people, mut memories, events, i, to, wish, nodes, mut streets, mut buildings, dist, tick) {
+        let _ = go(mut people, mut memories, events, i, base, DO_REST, nodes, mut streets, mut buildings, dist, tick)
     }
 }
 
@@ -270,7 +279,7 @@ priv fn outing(p: Person, own: i32, base: i32, far: i32, free: i32, streets: [St
 }
 
 /// What person `i` would like most to do until `free`, and where. `roll` is a random number below 100.
-priv fn wish_of(people: [Person], i: u64, plan: Plans, free: i32, roll: i32, streets: [Street], buildings: [Building], dist: [u16], nodes: u64, tick: i32) -> (i32, i32) {
+priv fn wish_of(people: [Person], events: [Event], i: u64, plan: Plans, free: i32, roll: i32, streets: [Street], buildings: [Building], dist: [u16], nodes: u64, tick: i32) -> (i32, i32) {
     let base: i32 = plan.base
     let cut: bool = base != people[i].home
     let place: i32 = people[i].place
@@ -301,6 +310,7 @@ priv fn wish_of(people: [Person], i: u64, plan: Plans, free: i32, roll: i32, str
         return (DO_EAT, base)
     }
     if energy < TIRED || tick + HOUR / 3 > free { return (DO_REST, base) }
+    if event_wish(events, people, i, base, free, roll, streets, buildings, dist, nodes, tick) is .Some(wish) { return wish }
 
     if people[i].joy < if day_off { 800 + roll * 2 } else { 600 + roll * 3 } {
         let (park, at_park) = outing(people[i], people[i].park, base, STROLL, out, streets, buildings, dist, nodes, tick)

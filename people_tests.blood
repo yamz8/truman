@@ -259,10 +259,10 @@ test "who comes to work hours too early waits there, and who comes when it is ov
     t.people[0].starts = 7 * HOUR
     t.people[0].ends = 15 * HOUR
     let early: i32 = TICKS_PER_DAY + 3 * HOUR
-    start_on(mut t.people, 0, t.streets, t.buildings, t.dist, t.nodes.len(), early)
+    start_on(mut t.people, mut t.memories, t.events, 0, t.streets, t.buildings, t.dist, t.nodes.len(), early)
     assert t.people[0].until > TICKS_PER_DAY + 7 * HOUR
     let late: i32 = TICKS_PER_DAY + 15 * HOUR
-    start_on(mut t.people, 0, t.streets, t.buildings, t.dist, t.nodes.len(), late)
+    start_on(mut t.people, mut t.memories, t.events, 0, t.streets, t.buildings, t.dist, t.nodes.len(), late)
     assert t.people[0].until == late
 }
 

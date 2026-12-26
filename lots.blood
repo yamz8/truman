@@ -79,24 +79,24 @@ pub fn find_lot(tiles: [u8], nodes: [Node], streets: [Street], x: i32, y: i32, k
 priv fn cover(mut tiles: [u8], b: Building, with: u8) { for y in b.y..b.y + b.h { for x in b.x..b.x + b.w { tiles[tile_at(x, y)] = with } } }
 
 /// Puts up a building of `kind` around tile `x`, `y`. `buildings` is the whole array, of which `count` are used.
-pub fn build(mut tiles: [u8], nodes: [Node], mut streets: [Street], mut buildings: [Building], count: u64, mut people: [Person], dist: [u16], x: i32, y: i32, kind: i32, tick: i32) -> Outcome {
+pub fn build(mut tiles: [u8], nodes: [Node], mut streets: [Street], mut buildings: [Building], count: u64, mut people: [Person], mut memories: [Memory], dist: [u16], x: i32, y: i32, kind: i32, tick: i32) -> Outcome {
     if count >= buildings.len() { return Outcome { reason: TOO_MANY } }
     let (reason, lot) = find_lot(tiles, nodes, streets, x, y, kind)
     if reason != POSSIBLE { return Outcome { reason } }
     buildings[count] = lot
     cover(mut tiles, lot, if kind == KIND_PARK { TILE_PARK } else { TILE_LOT })
     let outcome: Outcome = Outcome { number: count.to_i32() }
-    welcome(mut people, nodes, mut streets, mut buildings[0..count + 1], dist, count, tick, mut outcome)
+    welcome(mut people, mut memories, nodes, mut streets, mut buildings[0..count + 1], dist, count, tick, mut outcome)
     outcome
 }
 
 /// Clears building `which` away. Whoever is in it, or on the way there, goes home.
-pub fn clear(mut tiles: [u8], nodes: [Node], mut streets: [Street], mut buildings: [Building], mut people: [Person], dist: [u16], which: u64, tick: i32) -> Outcome {
+pub fn clear(mut tiles: [u8], nodes: [Node], mut streets: [Street], mut buildings: [Building], mut people: [Person], mut memories: [Memory], dist: [u16], which: u64, tick: i32) -> Outcome {
     let kind: i32 = buildings[which].kind
     if kind == KIND_GONE { return Outcome { reason: NO_ROOM } }
     if kind == KIND_HOME && all_of(buildings, KIND_HOME).len() == 1 { return Outcome { reason: LAST_HOME } }
     let outcome: Outcome = Outcome {}
-    farewell(mut people, nodes, mut streets, mut buildings, dist, which, tick, mut outcome)
+    farewell(mut people, mut memories, nodes, mut streets, mut buildings, dist, which, tick, mut outcome)
     cover(mut tiles, buildings[which], TILE_GRASS)
     buildings[which] = Building { kind: KIND_GONE }
     outcome

@@ -1,0 +1,17 @@
+/// What happens in the town: festivals, markets and floods, and what people do about them.
+namespace tinycity
+
+/// Lets events begin, go on and end at tick `tick`. True when that opened or closed streets, so that the routes have to be built again.
+priv fn pass_events(mut events: [Event], tiles: [u8], nodes: [Node], mut streets: [Street], buildings: [Building], seed: u32, tick: i32) -> bool { false }
+
+/// Calls for an event of `kind`, in building `place` when it needs one. The reason is `POSSIBLE`, or why it can't be.
+pub fn call_event(mut events: [Event], buildings: [Building], kind: i32, place: i32, tick: i32) -> i32 { NOT_NOW }
+
+/// What person `i`, who has time until `free` and goes back to `base` after it, would do at an event now, and where. `roll` is a random number below 100.
+priv fn event_wish(events: [Event], people: [Person], i: u64, base: i32, free: i32, roll: i32, streets: [Street], buildings: [Building], dist: [u16], nodes: u64, tick: i32) -> Option<(i32, i32)> { .None }
+
+/// The tick at which the event that is on in building `place` ends, or -1 when there is none.
+priv fn event_end(events: [Event], place: i32) -> i32 { -1 }
+
+/// Person `i` has just come in at a building. If they came for an event there, this counts them, and they remember it.
+priv fn join_event(mut people: [Person], mut memories: [Memory], mut events: [Event], i: u64, tick: i32) {}

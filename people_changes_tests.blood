@@ -6,7 +6,7 @@ fn build_somewhere(mut t: Town, kind: i32, tick: i32) -> Outcome {
     t.buildings.push(Building {})
     for n: i32 in 0..MAP_W * MAP_H {
         let spot: i32 = n * 2003 % (MAP_W * MAP_H)
-        let outcome: Outcome = build(mut t.tiles, t.nodes, mut t.streets, mut t.buildings, count, mut t.people, t.dist, spot % MAP_W, spot / MAP_W, kind, tick)
+        let outcome: Outcome = build(mut t.tiles, t.nodes, mut t.streets, mut t.buildings, count, mut t.people, mut t.memories, t.dist, spot % MAP_W, spot / MAP_W, kind, tick)
         if outcome.reason == POSSIBLE { return outcome }
     }
     t.buildings.truncate(count)
@@ -14,7 +14,7 @@ fn build_somewhere(mut t: Town, kind: i32, tick: i32) -> Outcome {
 }
 
 fn clear_it(mut t: Town, which: i32, tick: i32) -> Outcome {
-    clear(mut t.tiles, t.nodes, mut t.streets, mut t.buildings, mut t.people, t.dist, which.to_u64(), tick)
+    clear(mut t.tiles, t.nodes, mut t.streets, mut t.buildings, mut t.people, mut t.memories, t.dist, which.to_u64(), tick)
 }
 
 fn clear_all(mut t: Town, kind: i32, tick: i32) { for which in all_of(t.buildings, kind) { let _ = clear_it(mut t, which, tick) } }
@@ -112,7 +112,7 @@ test "a new home fills from the fullest, more when it's larger, and nobody is th
     let more: Outcome = Outcome {}
     let last: u64 = t.buildings.len() - 1
     t.buildings[last].inside = 0
-    welcome(mut t.people, t.nodes, mut t.streets, mut t.buildings, t.dist, last, night, mut more)
+    welcome(mut t.people, mut t.memories, t.nodes, mut t.streets, mut t.buildings, t.dist, last, night, mut more)
     assert more.moved > tower
 }
 
@@ -278,7 +278,7 @@ test "hundreds of changes at random hours leave the town sound, and nobody stand
         } else {
             let count: u64 = t.buildings.len()
             t.buildings.push(Building {})
-            if build(mut t.tiles, t.nodes, mut t.streets, mut t.buildings, count, mut t.people, t.dist, x, y, random_between(mut rng, 0, 6), tick).reason != POSSIBLE {
+            if build(mut t.tiles, t.nodes, mut t.streets, mut t.buildings, count, mut t.people, mut t.memories, t.dist, x, y, random_between(mut rng, 0, 6), tick).reason != POSSIBLE {
                 t.buildings.truncate(count)
                 continue
             }

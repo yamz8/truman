@@ -11,6 +11,9 @@ priv fn bare_town(seed: u32) -> Town {
         streets: Vec.filled(MAX_STREETS, Street {})
         buildings: Vec.filled(MAX_BUILDINGS, Building {})
         people: []
+        memories: []
+        events: []
+        seed
         next: []
         dist: []
     }

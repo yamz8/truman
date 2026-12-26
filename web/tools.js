@@ -52,7 +52,7 @@ export class Tools {
   }
   // Another town: nothing is in hand, and nothing to undo.
   open(city, words) {
-    Object.assign(this, { city, words, history: [], most: Math.max(3, Math.min(60, Math.floor(MEMORY / (city.count * 104 + 500000)))) })
+    Object.assign(this, { city, words, history: [], most: Math.max(3, Math.min(60, Math.floor(MEMORY / (city.count * 360 + 500000)))) })
     this.#effect = null
     this.take("look")
   }
