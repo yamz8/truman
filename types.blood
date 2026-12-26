@@ -175,7 +175,7 @@ pub const MEM_HUNGRY: i32 = 13
 pub const MEM_FESTIVAL: i32 = 14
 /// Shopped at the market in `place`.
 pub const MEM_MARKET: i32 = 15
-/// Became friends with person `other` at `place`.
+/// Became friends with person `other` at `place`, where both of them had half an hour or longer.
 pub const MEM_FRIEND: i32 = 16
 
 /// What can happen in a town, by itself or because the player calls for it.
