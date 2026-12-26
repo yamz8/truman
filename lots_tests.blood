@@ -1,0 +1,67 @@
+namespace tinycity
+
+/// Everything a change must leave true: lots own their tiles, doors are on open ground, people have somewhere to be.
+fn is_sound(t: Town) -> bool {
+    let owned: Vec<bool> = Vec.filled(t.tiles.len(), false)
+    for b in t.buildings {
+        if b.kind == KIND_GONE { continue }
+        for y in b.y..b.y + b.h {
+            for x in b.x..b.x + b.w {
+                let at: u64 = tile_at(x, y)
+                if owned[at] || t.tiles[at] != if b.kind == KIND_PARK { TILE_PARK } else { TILE_LOT } { return false }
+                owned[at] = true
+            }
+        }
+    }
+    for i in 0..t.tiles.len() { if !owned[i] && (t.tiles[i] == TILE_LOT || t.tiles[i] == TILE_PARK) { return false } }
+    for p in t.people {
+        if t.buildings[p.home.to_u64()].kind != KIND_HOME { return false }
+        for place in [p.place, p.work, p.shop, p.cafe, p.park] { if place >= 0 && t.buildings[place.to_u64()].kind == KIND_GONE { return false } }
+    }
+    counts_agree(t)
+}
+
+test "every building can be cleared away at any hour but the last home, and nobody is left in one that's gone" {
+    let t: Town = Town.new(31, 300)
+    let tick: i32 = 0
+    for i in 0..t.buildings.len() {
+        let _ = t.run(tick, tick + 37)
+        tick += 37
+        let kind: i32 = t.buildings[i].kind
+        let last: bool = kind == KIND_HOME && all_of(t.buildings, KIND_HOME).len() == 1
+        let outcome: Outcome = clear(mut t.tiles, t.nodes, mut t.streets, mut t.buildings, mut t.people, t.dist, i, tick)
+        assert outcome.reason == if last { LAST_HOME } else { POSSIBLE }
+        if i % 40 == 0 { assert is_sound(t) }
+    }
+    let _ = t.run(tick, tick + TICKS_PER_DAY)
+    assert is_sound(t)
+}
+
+test "buildings go up only on grass beside a street, and the town stays sound" {
+    let t: Town = Town.new(32, 200)
+    let count: u64 = t.buildings.len()
+    while t.buildings.len() < MAX_BUILDINGS { t.buildings.push(Building {}) }
+    let built: u64 = 0
+    // Few places beside a street are free, so look all over the map.
+    for n: i32 in 0..4000 {
+        let spot: i32 = n * 2003 % (MAP_W * MAP_H)
+        let x: i32 = spot % MAP_W
+        let y: i32 = spot / MAP_W
+        let ground: u8 = t.tiles[tile_at(x, y)]
+        let outcome: Outcome = build(mut t.tiles, t.nodes, mut t.streets, mut t.buildings, count, mut t.people, t.dist, x, y, n % 6, 0)
+        if outcome.reason != POSSIBLE { continue }
+        assert ground == TILE_GRASS
+        let b: Building = t.buildings[count]
+        assert x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h
+        let s: Street = t.streets[b.street.to_u64()]
+        let a: Node = t.nodes[s.a.to_u64()]
+        assert (b.door_x - a.x) + (b.door_y - a.y) == b.along && b.along <= s.length
+        count += 1
+        built += 1
+    }
+    assert built > 20
+    t.buildings.truncate(count)
+    assert is_sound(t)
+    let _ = t.run(0, TICKS_PER_DAY)
+    assert is_sound(t)
+}

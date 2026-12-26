@@ -1,0 +1,98 @@
+/// Changes to what stands along the streets: where something fits, putting it up and clearing it away.
+namespace tinycity
+
+/// How large a lot of a kind is at best, and at least: along the street, then away from it.
+@derive(Copy)
+priv struct Fit {
+    wide: i32
+    deep: i32
+    least: i32
+    height: i32
+}
+
+priv fn fit_of(kind: i32) -> Fit {
+    if kind == KIND_WORK { return Fit { wide: 4, deep: 4, least: 3, height: 5 } }
+    if kind == KIND_PARK { return Fit { wide: 6, deep: 5, least: 3, height: 0 } }
+    if kind == KIND_SCHOOL { return Fit { wide: 6, deep: 5, least: 4, height: 2 } }
+    Fit { wide: 3, deep: 3, least: 2, height: if kind == KIND_HOME { 2 } else { 1 } }
+}
+
+/// The street that tile `x`, `y` belongs to and how far up it, when a door can open onto it there.
+priv fn street_at(nodes: [Node], streets: [Street], x: i32, y: i32) -> Option<(i32, i32)> {
+    for i in 0..streets.len() {
+        let s: Street = streets[i]
+        let a: Node = nodes[s.a.to_u64()]
+        let b: Node = nodes[s.b.to_u64()]
+        let px: i32 = tile_middle(x)
+        let py: i32 = tile_middle(y)
+        if s.bridge == 0 && px >= a.x && px <= b.x && py >= a.y && py <= b.y { return .Some((i.to_i32(), px - a.x + py - a.y)) }
+    }
+    .None
+}
+
+priv fn is_grass(tiles: [u8], x: i32, y: i32, w: i32, h: i32) -> bool {
+    if x < 0 || y < 0 || x + w > MAP_W || y + h > MAP_H { return false }
+    for ty in y..y + h { for tx in x..x + w { if tiles[tile_at(tx, ty)] != TILE_GRASS { return false } } }
+    true
+}
+
+/// The lot for a new building of `kind` around tile `x`, `y`: as large as fits, with that tile as near
+/// its middle as can be and its door on a street. The reason is `POSSIBLE`, or why there is none.
+pub fn find_lot(tiles: [u8], nodes: [Node], streets: [Street], x: i32, y: i32, kind: i32) -> (i32, Building) {
+    let best: Building = Building {}
+    if x < 0 || y < 0 || x >= MAP_W || y >= MAP_H || kind < KIND_HOME || kind > KIND_SCHOOL { return (OFF_MAP, best) }
+    let ground: u8 = tiles[tile_at(x, y)]
+    if ground == TILE_WATER || ground == TILE_BRIDGE { return (ON_WATER, best) }
+    if ground != TILE_GRASS { return (TAKEN, best) }
+    let fit: Fit = fit_of(kind)
+    for less: i32 in 0..fit.wide - fit.least + 1 {
+        let nearest: i32 = std.i32.MAX
+        for side: i32 in 0..4 {
+            let along: i32 = fit.wide - less
+            let away: i32 = std.num.max(fit.deep - less, fit.least)
+            let level: bool = side < 2
+            let w: i32 = if level { along } else { away }
+            let h: i32 = if level { away } else { along }
+            for left in x - w + 1..x + 1 {
+                for top in y - h + 1..y + 1 {
+                    let off: i32 = (left * 2 + w - 1 - x * 2).abs() + (top * 2 + h - 1 - y * 2).abs()
+                    if off >= nearest || !is_grass(tiles, left, top, w, h) { continue }
+                    let dx: i32 = if level { left + w / 2 } else if side == 2 { left - 1 } else { left + w }
+                    let dy: i32 = if !level { top + h / 2 } else if side == 0 { top - 1 } else { top + h }
+                    if dx < 0 || dy < 0 || dx >= MAP_W || dy >= MAP_H || tiles[tile_at(dx, dy)] != TILE_STREET { continue }
+                    let .Some((street, up)) = street_at(nodes, streets, dx, dy) else { continue }
+                    nearest = off
+                    best = Building { x: left, y: top, w, h, kind, height: fit.height, street, along: up, door_x: tile_middle(dx), door_y: tile_middle(dy) }
+                }
+            }
+        }
+        if best.w > 0 { return (POSSIBLE, best) }
+    }
+    (NO_ROOM, best)
+}
+
+priv fn cover(mut tiles: [u8], b: Building, with: u8) { for y in b.y..b.y + b.h { for x in b.x..b.x + b.w { tiles[tile_at(x, y)] = with } } }
+
+/// Puts up a building of `kind` around tile `x`, `y`. `buildings` is the whole array, of which `count` are used.
+pub fn build(mut tiles: [u8], nodes: [Node], mut streets: [Street], mut buildings: [Building], count: u64, mut people: [Person], dist: [u16], x: i32, y: i32, kind: i32, tick: i32) -> Outcome {
+    if count >= buildings.len() { return Outcome { reason: TOO_MANY } }
+    let (reason, lot) = find_lot(tiles, nodes, streets, x, y, kind)
+    if reason != POSSIBLE { return Outcome { reason } }
+    buildings[count] = lot
+    cover(mut tiles, lot, if kind == KIND_PARK { TILE_PARK } else { TILE_LOT })
+    let outcome: Outcome = Outcome { number: count.to_i32() }
+    welcome(mut people, nodes, mut streets, mut buildings[0..count + 1], dist, count, tick, mut outcome)
+    outcome
+}
+
+/// Clears building `which` away. Whoever is in it, or on the way there, goes home.
+pub fn clear(mut tiles: [u8], nodes: [Node], mut streets: [Street], mut buildings: [Building], mut people: [Person], dist: [u16], which: u64, tick: i32) -> Outcome {
+    let kind: i32 = buildings[which].kind
+    if kind == KIND_GONE { return Outcome { reason: NO_ROOM } }
+    if kind == KIND_HOME && all_of(buildings, KIND_HOME).len() == 1 { return Outcome { reason: LAST_HOME } }
+    let outcome: Outcome = Outcome {}
+    farewell(mut people, nodes, mut streets, mut buildings, dist, which, tick, mut outcome)
+    cover(mut tiles, buildings[which], TILE_GRASS)
+    buildings[which] = Building { kind: KIND_GONE }
+    outcome
+}

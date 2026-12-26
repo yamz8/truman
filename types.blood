@@ -27,6 +27,8 @@ pub const KIND_PARK: i32 = 2
 pub const KIND_SHOP: i32 = 3
 pub const KIND_CAFE: i32 = 4
 pub const KIND_SCHOOL: i32 = 5
+/// Cleared away. It keeps its number, so that the others keep theirs, but has no size and nobody goes there.
+pub const KIND_GONE: i32 = 6
 
 /// What a person is doing, or is on the way to do.
 pub const DO_REST: i32 = 0
@@ -127,6 +129,46 @@ pub struct Counts {
     nodes: u32 = 0
     streets: u32 = 0
     buildings: u32 = 0
+}
+
+/// Why a change to the town can't be made, or that it can.
+pub const POSSIBLE: i32 = 0
+pub const OFF_MAP: i32 = 1
+pub const ON_WATER: i32 = 2
+/// Something stands there already.
+pub const TAKEN: i32 = 3
+/// No street beside it, or no room.
+pub const NO_ROOM: i32 = 4
+/// The arrays are full.
+pub const TOO_MANY: i32 = 5
+/// People have to live somewhere.
+pub const LAST_HOME: i32 = 6
+/// A road has to run straight from one street to another.
+pub const NOT_A_ROAD: i32 = 7
+
+/// What a change to the town did. `number` is the new building or street, or -1. The rest count the
+/// people who moved house, who got or lost a job or a school, and who have another shop, cafe or park.
+@repr(C)
+@derive(Copy, Eq, Show)
+pub struct Outcome {
+    reason: i32 = 0
+    number: i32 = -1
+    moved: i32 = 0
+    duties: i32 = 0
+    regulars: i32 = 0
+}
+
+/// How the town is doing now. `cut_off` people have no way home, and `waiting` ones stand in a street
+/// with no way on. `commute` is the average way to work or school in minutes, for those who have one.
+@repr(C)
+@derive(Copy, Eq, Show)
+pub struct Pulse {
+    cut_off: i32 = 0
+    waiting: i32 = 0
+    jobless: i32 = 0
+    hungry: i32 = 0
+    commute: i32 = 0
+    joy: i32 = 0
 }
 
 /// The middle of tile `t`, in units.

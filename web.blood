@@ -8,7 +8,9 @@ pub fn size(which: u32) -> u32 {
     if which == 1 { return std.mem.size_of<tinycity.Street>().to_u32() }
     if which == 2 { return std.mem.size_of<tinycity.Building>().to_u32() }
     if which == 3 { return std.mem.size_of<tinycity.Person>().to_u32() }
-    std.mem.size_of<tinycity.Counts>().to_u32()
+    if which == 4 { return std.mem.size_of<tinycity.Counts>().to_u32() }
+    if which == 5 { return std.mem.size_of<tinycity.Outcome>().to_u32() }
+    std.mem.size_of<tinycity.Pulse>().to_u32()
 }
 
 @export("tc_generate")
@@ -34,6 +36,42 @@ pub fn run(mut people: [tinycity.Person], nodes: [tinycity.Node], mut streets: [
         walking = tinycity.step(mut people, nodes, mut streets, mut buildings, next, dist, tick + t)
     }
     walking
+}
+
+/// Where a building of `kind` would stand around tile `x`, `y`. Returns the reason, and the lot in `lot`.
+@export("tc_find_lot")
+pub fn find_lot(tiles: [u8], nodes: [tinycity.Node], streets: [tinycity.Street], x: i32, y: i32, kind: i32, mut lot: [tinycity.Building]) -> i32 {
+    let (reason, found) = tinycity.find_lot(tiles, nodes, streets, x, y, kind)
+    lot[0] = found
+    reason
+}
+
+@export("tc_build")
+pub fn build(mut tiles: [u8], nodes: [tinycity.Node], mut streets: [tinycity.Street], mut buildings: [tinycity.Building], count: u32, mut people: [tinycity.Person], dist: [u16], x: i32, y: i32, kind: i32, tick: i32, mut outcome: [tinycity.Outcome]) {
+    outcome[0] = tinycity.build(mut tiles, nodes, mut streets, mut buildings, count.to_u64(), mut people, dist, x, y, kind, tick)
+}
+
+@export("tc_clear")
+pub fn clear(mut tiles: [u8], nodes: [tinycity.Node], mut streets: [tinycity.Street], mut buildings: [tinycity.Building], mut people: [tinycity.Person], dist: [u16], which: u32, tick: i32, mut outcome: [tinycity.Outcome]) {
+    outcome[0] = tinycity.clear(mut tiles, nodes, mut streets, mut buildings, mut people, dist, which.to_u64(), tick)
+}
+
+@export("tc_set_open")
+pub fn set_open(mut streets: [tinycity.Street], which: u32, open: u32) { tinycity.set_open(mut streets, which.to_u64(), open != 0) }
+
+@export("tc_plan_road")
+pub fn plan_road(tiles: [u8], nodes: [tinycity.Node], streets: [tinycity.Street], x0: i32, y0: i32, x1: i32, y1: i32) -> i32 {
+    tinycity.plan_road(tiles, nodes, streets, x0, y0, x1, y1)
+}
+
+@export("tc_build_road")
+pub fn build_road(mut tiles: [u8], mut nodes: [tinycity.Node], mut streets: [tinycity.Street], mut buildings: [tinycity.Building], mut people: [tinycity.Person], mut counts: [tinycity.Counts], x0: i32, y0: i32, x1: i32, y1: i32, mut outcome: [tinycity.Outcome]) {
+    outcome[0] = tinycity.build_road(mut tiles, mut nodes, mut streets, mut buildings, mut people, mut counts[0], x0, y0, x1, y1)
+}
+
+@export("tc_pulse")
+pub fn pulse(people: [tinycity.Person], nodes: [tinycity.Node], streets: [tinycity.Street], buildings: [tinycity.Building], dist: [u16], tick: i32, mut pulse: [tinycity.Pulse]) {
+    pulse[0] = tinycity.pulse(people, nodes, streets, buildings, dist, tick)
 }
 
 @export("tc_checksum")

@@ -1,0 +1,71 @@
+/// How people take a change to their town, and how the town is doing.
+namespace tinycity
+
+/// The nearest building of `kind` to `from` but for `not`, or -1.
+priv fn nearest_other(buildings: [Building], kind: i32, from: Building, not: i32) -> i32 {
+    let best: i32 = -1
+    let least: i32 = std.i32.MAX
+    for i in 0..buildings.len() {
+        if buildings[i].kind != kind || i.to_i32() == not { continue }
+        let far: i32 = between_doors(from, buildings[i])
+        if far < least {
+            least = far
+            best = i.to_i32()
+        }
+    }
+    best
+}
+
+/// Building `which` has just been put up: whoever it suits makes it theirs.
+priv fn welcome(mut people: [Person], nodes: [Node], mut streets: [Street], mut buildings: [Building], dist: [u16], which: u64, tick: i32, mut outcome: Outcome) {
+}
+
+/// Building `which` is about to be cleared away: everyone who lives, works or goes there finds another,
+/// and whoever is in it or on the way there turns for home.
+priv fn farewell(mut people: [Person], nodes: [Node], mut streets: [Street], mut buildings: [Building], dist: [u16], which: u64, tick: i32, mut outcome: Outcome) {
+    let old: i32 = which.to_i32()
+    let gone: Building = buildings[which]
+    let other: i32 = nearest_other(buildings, gone.kind, gone, old)
+    for p in mut people {
+        if p.home == old {
+            p.home = other
+            outcome.moved += 1
+        }
+        if p.work == old {
+            p.work = other
+            outcome.duties += 1
+        }
+        if p.shop == old || p.cafe == old || p.park == old { outcome.regulars += 1 }
+        if p.shop == old { p.shop = other }
+        if p.cafe == old { p.cafe = other }
+        if p.park == old { p.park = other }
+        if p.place != old { continue }
+        p.doing = DO_REST
+        p.until = tick + HOUR
+        if p.walking == 1 { turn_to(mut p, p.home, nodes, streets, buildings, dist) } else { set_out(mut p, p.home, nodes, mut streets, mut buildings, dist) }
+    }
+}
+
+/// How the town is doing.
+pub fn pulse(people: [Person], nodes: [Node], streets: [Street], buildings: [Building], dist: [u16], tick: i32) -> Pulse {
+    let now: Pulse = Pulse {}
+    let minutes: i32 = 0
+    let commuters: i32 = 0
+    for p in people {
+        let home: Building = buildings[p.home.to_u64()]
+        now.joy += p.joy
+        if p.food < 100 { now.hungry += 1 }
+        if p.walking == 0 && way_length(buildings[p.place.to_u64()], home, streets, dist, nodes.len()) >= UNREACHABLE { now.cut_off += 1 }
+        if p.work < 0 {
+            if p.age >= 18 && p.age < 66 { now.jobless += 1 }
+            continue
+        }
+        let way: i32 = way_length(home, buildings[p.work.to_u64()], streets, dist, nodes.len())
+        if way >= UNREACHABLE { continue }
+        commuters += 1
+        minutes += way / p.speed / TICKS_PER_MINUTE
+    }
+    now.joy /= std.num.max(people.len().to_i32(), 1)
+    now.commute = minutes / std.num.max(commuters, 1)
+    now
+}

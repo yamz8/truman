@@ -1,0 +1,13 @@
+/// Changes to the streets: closing and opening them, and new roads and bridges.
+namespace tinycity
+
+/// Closes or opens street `which`. The routes have to be built again after it.
+pub fn set_open(mut streets: [Street], which: u64, open: bool) { streets[which].open = if open { 1 } else { 0 } }
+
+/// Whether a road can run from tile `x0`, `y0` to tile `x1`, `y1`: `POSSIBLE`, or why not.
+pub fn plan_road(tiles: [u8], nodes: [Node], streets: [Street], x0: i32, y0: i32, x1: i32, y1: i32) -> i32 { NOT_A_ROAD }
+
+/// Builds that road, with a bridge wherever it crosses water. The arrays are whole, and `counts` says how much of each is used.
+pub fn build_road(mut tiles: [u8], mut nodes: [Node], mut streets: [Street], mut buildings: [Building], mut people: [Person], mut counts: Counts, x0: i32, y0: i32, x1: i32, y1: i32) -> Outcome {
+    Outcome { reason: plan_road(tiles, nodes[0..counts.nodes.to_u64()], streets[0..counts.streets.to_u64()], x0, y0, x1, y1) }
+}

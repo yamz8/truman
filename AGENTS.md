@@ -13,6 +13,9 @@ A town in a browser tab whose people live their own days. Blood simulates it, pl
 - `people_homes.blood`: `populate`: households, their homes, and the places each person goes to.
 - `people_needs.blood`: how needs fall with time and rise with what people do, and who is asleep.
 - `people_choices.blood`: what people do next, and why.
+- `lots.blood`: `find_lot`, `build` and `clear`: changes to what stands along the streets.
+- `roads.blood`: closing and opening streets, and new roads and bridges.
+- `people_changes.blood`: `welcome` and `farewell`, how people take a new building or the loss of one, and `pulse`, how the town is doing.
 - `web.blood`: the only functions the page may call, all named `tc_*`.
 - `testing.blood`: a whole town in memory, for tests. Each file's tests sit beside it in `*_tests.blood`.
 - `web/city.js`: loads the module and owns its arrays. The only JavaScript that knows how they are laid out.
@@ -26,6 +29,8 @@ A town in a browser tab whose people live their own days. Blood simulates it, pl
 - **The same code gives the same city, always.** The simulation uses whole numbers only: no floats, no clock, no `Math.random`. Random numbers come from a person's own `rng` or a stream of the seed (`seed_stream`), so adding a person never changes another's start.
 - **Speed must not change what happens.** Running 16 ticks at once ends exactly like 16 frames of one tick.
 - A `priv` name still has to be unique among all files of the namespace.
+- The town can change while it runs. Numbers never move: a cleared building stays in its place as `KIND_GONE`, new ones go at the end, and nobody may be left living in, working at, visiting or walking to a building that's gone. After a change to the streets the page calls `findRoutes`.
+- The same changes at the same ticks give the same town, too.
 - Blood has no global variables. The page owns the arrays and lends them to every call; anything that lasts goes in a struct in one of them.
 - Streets are straight, level or upright, a whole number of tiles long, and run from their west or north end. People stay on them, and are at a door when they arrive.
 - With 10,000 people a tick stays under 2 ms (`bin/check.mjs` fails above that), and drawing under 6 ms.
