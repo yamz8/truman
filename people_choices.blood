@@ -77,8 +77,13 @@ priv fn plans(people: [Person], i: u64, streets: [Street], buildings: [Building]
     if there < NO_TRIP { plan.leave = plan.start - there * busy / 4 - EARLY }
     let way: i32 = trip(p, p.home, p.work, streets, buildings, dist, nodes)
     let commute: i32 = if way < NO_TRIP { way * busy / 4 } else { NO_TRIP }
-    plan.rise = rises(p, today, commute)
-    if plan.rise <= tick { plan.rise = rises(p, today + 1, commute) }
+    // Who has a very long way to an early shift gets up for it the evening before.
+    let day: i32 = today
+    loop {
+        plan.rise = rises(p, day, commute)
+        if plan.rise > tick { break }
+        day += 1
+    }
     let sleep: i32 = if p.age < 12 { 10 * HOUR } else if p.age < 18 { 9 * HOUR } else { 7 * HOUR + HOUR / 2 }
     plan.bed = plan.rise - sleep
     plan
@@ -128,8 +133,9 @@ priv fn start_on(mut people: [Person], i: u64, streets: [Street], buildings: [Bu
     if doing == DO_WORK || doing == DO_LEARN {
         // First until the lunch break, in the middle of the shift, and after that until its end.
         let lunch: i32 = (plan.start + plan.end) / 2 + random_between(mut rng, -30, 30) * TICKS_PER_MINUTE
-        // Who comes when it is all over has nothing to stay for.
-        people[i].until = if plan.start - tick > 2 * HOUR { tick } else if tick < lunch - HOUR { lunch } else { plan.end }
+        // Who comes when it is all over has nothing to stay for. Who left early for a crowd that wasn't there stays, though:
+        // no way to work is half a day long, and no shift starts within half a day of the end of the last.
+        people[i].until = if plan.start - tick > 12 * HOUR { tick } else if tick < lunch - HOUR { lunch } else { plan.end }
         people[i].rng = rng
         return
     }
