@@ -67,8 +67,7 @@ export class Panel {
   }
 
   #person() {
-    const { words, number: i } = this, p = this.city.people, k = i * P.size, work = p[k + P.work], friend = p[k + P.friend]
-    const n = this.nodes = { face: face(""), now: el("span"), dot: el("i", { className: "dot" }), why: el("p", { className: "why" }), needs: {} }
+    const { words, number: i } = this, n = this.nodes = { face: face(""), now: el("span"), dot: el("i", { className: "dot" }), why: el("p", { className: "why" }), needs: {} }
     n.follow = el("button", { type: "button", className: "wide", onclick: () => this.follow() })
     const needs = el("div", { className: "needs" })
     for (const [need, name] of NEEDS) {
@@ -77,18 +76,32 @@ export class Panel {
       n.needs[need] = { label, bar, fill }
       needs.append(label, bar)
     }
-    const ties = el("dl", { className: "ties" }), tie = (name, link) => ties.append(el("dt", {}, name), el("dd", {}, link))
-    tie("Home", this.#link("building", p[k + P.home], words.building(p[k + P.home])))
+    n.ties = el("dl", { className: "ties" })
+    n.about = el("p")
+    return [this.#plate(n.face, words.person(i), n.about),
+      el("div", { className: "body" }, el("div", {}, el("p", { className: "now" }, n.dot, n.now), n.why), needs, n.ties, n.follow)]
+  }
+  // Where they live and work, and with whom. A change to the town can change all of it.
+  #tie() {
+    const { words, number: i, nodes: n } = this, p = this.city.people, k = i * P.size, home = p[k + P.home], work = p[k + P.work], friend = p[k + P.friend], others = words.household(i)
+    const known = [home, work, friend, words.hours(i), ...others].join()
+    if (n.known === known) return
+    n.known = known
+    // The focus goes along to whoever or whatever takes its place.
+    const at = [...n.ties.querySelectorAll("button")].indexOf(document.activeElement), rows = [], tie = (name, ...links) => rows.push(el("dt", {}, name), el("dd", {}, ...links))
+    tie("Home", this.#link("building", home, words.building(home)))
     if (work >= 0) tie(p[k + P.age] < 18 ? "School" : "Work", this.#link("building", work, words.building(work)))
-    if (words.hours(i)) ties.append(el("dt", {}, "Hours"), el("dd", {}, words.hours(i)))
+    if (words.hours(i)) tie("Hours", words.hours(i))
     if (friend >= 0 && friend !== i) tie("Friend", this.#link("person", friend, words.person(friend)))
-    const others = words.household(i)
-    if (others.length) ties.append(el("dt", {}, "Lives with"), el("dd", {}, ...others.map(j => this.#link("person", j, words.person(j)))))
-    return [this.#plate(n.face, words.person(i), el("p", {}, `${p[k + P.age]}, ${words.job(i)}`)),
-      el("div", { className: "body" }, el("div", {}, el("p", { className: "now" }, n.dot, n.now), n.why), needs, ties, n.follow)]
+    if (others.length) tie("Lives with", ...others.map(j => this.#link("person", j, words.person(j))))
+    n.ties.replaceChildren(...rows)
+    const buttons = n.ties.querySelectorAll("button")
+    if (at >= 0) buttons[Math.min(at, buttons.length - 1)].focus({ preventScroll: true })
+    say(n.about, `${p[k + P.age]}, ${words.job(i)}`)
   }
   #updatePerson(following) {
     const { nodes: n, number: i, city, words } = this, p = city.people, k = i * P.size, { now, why, needs } = words.doing(i), doing = p[k + P.doing]
+    this.#tie()
     say(n.now, now)
     say(n.why, [why, this.#then()].filter(Boolean).join(" "))
     n.dot.style.setProperty("--c", hex(DOING[doing].color))

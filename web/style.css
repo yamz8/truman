@@ -119,6 +119,8 @@ summary { cursor: pointer; white-space: nowrap; font-variant-numeric: tabular-nu
 #marks { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
 .mark, #mark-person { position: absolute; top: 0; left: 0; will-change: transform; }
 .mark { pointer-events: auto; display: flex; align-items: center; gap: 5px; height: 30px; padding: 0 9px 0 6px; background: var(--plate); color: var(--white); border: 1.5px solid var(--white); border-radius: 15px; font-size: 13px; font-weight: 600; white-space: nowrap; box-shadow: 0 1px 6px rgb(12 25 55 / .5); }
+/* They lie on what a tool may want to reach. */
+.holding .mark { pointer-events: none; }
 .mark svg { width: 18px; height: 18px; fill: var(--white); }
 #mark-goal { background: var(--c); }
 #mark-person { width: 54px; height: 54px; border-radius: 50% 50% 50% 0; background: var(--white); box-shadow: 0 2px 9px rgb(12 25 55 / .55); padding: 3px; }

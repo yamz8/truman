@@ -25,9 +25,10 @@ export function unpack(text) {
 }
 
 // Makes a change and names what is new. Gives back what it did, the building it was about or -1, and the
-// change that takes it back, if one can. Nothing comes back when the change makes no sense in this town.
+// change that takes it back, if one can, and whether a street got a name. Nothing comes back when the change makes no sense in this town.
 export function make(city, words, [sort, ...at]) {
   const inside = (x, y) => x >= 0 && y >= 0 && x < MAP.w && y < MAP.h
+  const streets = words.streets.length
   let outcome, about = -1, back = null
   if (sort === "close" || sort === "open") {
     const [s] = at, open = sort === "open"
@@ -51,22 +52,24 @@ export function make(city, words, [sort, ...at]) {
     outcome = city.buildRoad(...at)
   }
   if (!outcome.reason) words.grow()
-  return { outcome, about, back }
+  return { outcome, about, back, named: words.streets.length > streets }
 }
 
 const many = (n, one, more) => `${n.toLocaleString("en")} ${n === 1 ? one : more}`
 export const people = n => many(n, "person", "people")
 
 // What a change did, in a sentence or two. `before` and `after` say how the town was doing.
-export function told([sort, ...at], { outcome, about }, city, words, before, after) {
+export function told([sort, ...at], { outcome, about, named }, city, words, before, after) {
   const { moved, duties, regulars, number } = outcome, cut = after.cutOff - before.cutOff, longer = after.commute - before.commute
   const ways = cut > 0 ? ` ${people(cut)} can’t get home.` : cut < 0 ? ` ${people(-cut)} can get home again.` : longer ? ` The way to work is ${many(Math.abs(longer), "minute", "minutes")} ${longer > 0 ? "longer" : "shorter"}.` : ""
   if (sort === "close") return `Closed ${words.street(number)}.${ways}`
   if (sort === "open") return `Opened ${words.street(number)}.${ways}`
   if (sort === "road") {
-    const names = new Set()
-    for (let s = number; s < city.streetCount; s++) names.add(words.street(s))
-    return `Built ${[...names].join(" and ")}.${ways}`
+    // Its own pieces are the last ones. A road that runs on from the end of a street is more of that street.
+    let street = "", bridges = []
+    for (let s = number; s < city.streetCount; s++) if (words.bridges[s]) bridges.push(words.bridges[s]); else street ||= words.street(s)
+    const over = bridges.join(" and ")
+    return `${!street ? `Built ${over}` : named ? `Built ${street}${over && `, with ${over}`}` : `${street} goes on${over ? ` over ${over}` : " a little further"}`}.${ways}`
   }
   const name = words.building(about), kind = sort === "build" ? at[2] : words.plots[about].kind
   if (sort === "clear") {

@@ -25,6 +25,8 @@ export class Ways {
     const { streets, nodes } = this.city, end = way => { const n = streets[s * S.size + way] * N.size; return [nodes[n + N.x], nodes[n + N.y]].map(v => Math.floor(v / MAP.unit)) }
     return [...end(S.a), ...end(S.b)]
   }
+  // The piece that a tile belongs to, or -1.
+  at(x, y) { return this.#spans.findIndex(([x0, y0, x1, y1]) => x >= x0 && x <= x1 && y >= y0 && y <= y1) }
   level(s) { const [, y0, , y1] = this.span(s); return y0 === y1 }
   // Piece `s` and all that were cut from it since.
   pieces(s) { return this.of.map((_, piece) => piece).filter(piece => { while (piece !== s && piece !== undefined) piece = this.#cut[piece]; return piece === s }) }

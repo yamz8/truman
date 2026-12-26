@@ -20,7 +20,7 @@ export const TOOLS = [
 ]
 
 // Blue for what will stand, amber for what closes or goes, red for what can't be.
-const YES = { rim: 0xffffff, fill: 0x2f6fe0 }, GOES = { rim: 0xffc64a, fill: 0xd98a1e }, NO = { rim: 0xff6a55, fill: 0xc23b2c }, PLANKS = { rim: 0xffffff, fill: 0xc99a6b }
+const YES = { rim: 0xffffff, fill: 0x2f6fe0 }, GOES = { rim: 0xffc64a, fill: 0xd98a1e }, NO = { rim: 0xff6a55, fill: 0xc23b2c }, PLANKS = { rim: 0xc99a6b, fill: 0xc99a6b }
 // How many tiles away another place may be to be offered instead.
 const NEARBY = 5
 // The tiles around one, the nearest first.
@@ -250,26 +250,29 @@ export class Tools {
     // A road can't stop just anywhere, so it goes to the nearest end that will do.
     const reason = city.planRoad(x0, y0, ...tile(wished)), by = [0, 1, 2, 3, 4, 5].flatMap(d => d ? [-d, d] : [0]).find(d => (wished + d - first) * way > 0 && !city.planRoad(x0, y0, ...tile(wished + d)))
     const end = wished + (by ?? 0), from = Math.min(first, end), to = Math.max(first, end)
-    const strip = (t0, t1) => level ? [t0, y0 + 0.05, t1 + 1, y0 + 0.95] : [x0 + 0.05, t0, x0 + 0.95, t1 + 1], areas = [{ area: strip(from, to), ...by === undefined ? NO : YES }]
-    let wet = 0, run = 0, hit = ""
+    const strip = (t0, t1, inset = 0.05) => level ? [t0, y0 + inset, t1 + 1, y0 + 1 - inset] : [x0 + inset, t0, x0 + 1 - inset, t1 + 1], areas = [{ area: strip(from, to), ...by === undefined ? NO : YES }]
+    let wet = 0, run = 0
     for (let t = from; t <= to + 1; t++) {
       const water = t <= to && this.#tileAt(...tile(t)) === TILE.water
       if (water) { run++; wet++ } else if (run) {
-        if (by !== undefined) areas.push({ area: strip(t - run, t - 1), ...PLANKS })
+        if (by !== undefined) areas.push({ area: strip(t - run, t - 1, 0.17), ...PLANKS, round: 0 })
         run = 0
       }
     }
+    // What stands in the way first, which can be cleared, or the first street, which it can only join.
+    let hit = -1, street = -1
+    for (let t = first + way; hit < 0 && street < 0 && (t - wished) * way <= 0; t += way) {
+      hit = this.#buildingOn(...tile(t))
+      if (t !== end) street = words.ways.at(...tile(t))
+    }
     if (by !== undefined) {
-      const long = to - from
-      return { key, areas, change: ["road", x0, y0, ...tile(end)], verb: "Build", text: `Road, ${long} ${long === 1 ? "tile" : "tiles"} long${wet ? `, with a bridge of ${wet}` : ""}` }
+      const long = to - from, short = (wished - end) * way > 0 && (hit >= 0 ? words.building(hit) : street >= 0 ? words.street(street) : "")
+      return { key, areas, change: ["road", x0, y0, ...tile(end)], verb: "Build", text: `Road, ${long} ${long === 1 ? "tile" : "tiles"} long${wet ? `, with a bridge of ${wet}` : ""}${short ? `, as far as ${short}` : ""}` }
     }
-    // Say what is in the way, and show it.
-    for (let t = first + way; !hit && (t - wished) * way <= 0; t += way) {
-      const n = this.#buildingOn(...tile(t))
-      if (n >= 0) { hit = `${words.building(n)} is in the way`; areas.push({ area: this.#lot(n), ...NO, round: 0.25 }) } else if (this.#tileAt(...tile(t)) === TILE.street) hit = "It would run into another street"
-    }
-    const taken = hit || "Too close beside another street"
-    return { key, areas, text: reason === REASON.taken ? taken : reason === REASON.notARoad ? this.#tileAt(...tile(wished)) === TILE.water ? "It can’t end in the river" : hit || "It has to run from one street to another, or to open grass" : WHY[reason] }
+    const last = this.#tileAt(...tile(wished))
+    if (hit >= 0) areas.push({ area: this.#lot(hit), ...NO, round: 0.25 })
+    return { key, areas, text: hit >= 0 ? `${words.building(hit)} is in the way. Clear it first` : street >= 0 ? `It can’t cross ${words.street(street)}, only end there` : last === TILE.water ? "It can’t end in the river" : last === TILE.bridge ? "It can’t end on a bridge"
+      : reason === REASON.taken ? "Too close beside another street" : WHY[reason] }
   }
 }
 
