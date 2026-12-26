@@ -1,0 +1,232 @@
+/// The river: its course over the map, and the places where a bridge could cross it.
+namespace tinycity
+
+/// The course is worked out in sixteenths of a tile, so that the banks curve smoothly.
+priv const FINE: i32 = 16
+/// The river begins and ends this many tiles off the map, so that its ends never show.
+priv const BEYOND: i32 = 14
+priv const STEPS: i32 = 64
+/// A bridge needs this many tiles of dry land in line with it on both banks.
+priv const APPROACH: i32 = 9
+priv const LONGEST_BRIDGE: i32 = 11
+
+@derive(Copy)
+priv struct Point {
+    x: i32
+    y: i32
+}
+
+/// A straight way over the river: water covers tiles `from` to `to` of row `line` when `level`,
+/// or of column `line` when not.
+@derive(Copy)
+priv struct Crossing {
+    level: bool
+    line: i32
+    from: i32
+    to: i32
+}
+
+/// About how far it is over `dx` and `dy`, without a square root.
+priv fn how_far(dx: i32, dy: i32) -> i32 {
+    let a: i32 = dx.abs()
+    let b: i32 = dy.abs()
+    if a > b { a + b * 2 / 5 } else { b + a * 2 / 5 }
+}
+
+/// The tile `t` along row `line` when `level`, or along column `line` when not.
+priv fn tile_on(level: bool, line: i32, t: i32) -> u64 { if level { tile_at(t, line) } else { tile_at(line, t) } }
+
+/// True with a chance of `percent` in a hundred.
+priv fn chance(mut rng: u32, percent: i32) -> bool { random_between(mut rng, 0, 100) < percent }
+
+/// Where the river comes from and where it goes: across, down, or from one side to the next.
+priv fn river_ends(mut rng: u32) -> (Point, Point) {
+    let course: i32 = random_between(mut rng, 0, 5)
+    if course < 2 {
+        let from: i32 = random_between(mut rng, 30, 71)
+        let to: i32 = random_between(mut rng, 30, 71)
+        return (Point { x: - BEYOND, y: MAP_H * from / 100 }, Point { x: MAP_W + BEYOND, y: MAP_H * to / 100 })
+    }
+    if course < 4 {
+        let from: i32 = random_between(mut rng, 32, 69)
+        let to: i32 = random_between(mut rng, 32, 69)
+        return (Point { x: MAP_W * from / 100, y: - BEYOND }, Point { x: MAP_W * to / 100, y: MAP_H + BEYOND })
+    }
+    // Round a corner of the map. A coin or two says which corner.
+    let side: i32 = MAP_H * random_between(mut rng, 8, 28) / 100
+    let foot: i32 = MAP_W * random_between(mut rng, 70, 92) / 100
+    let flip_x: bool = chance(mut rng, 50)
+    let flip_y: bool = chance(mut rng, 50)
+    let from: Point = Point { x: - BEYOND, y: side }
+    let to: Point = Point { x: foot, y: MAP_H + BEYOND }
+    (flipped(from, flip_x, flip_y), flipped(to, flip_x, flip_y))
+}
+
+priv fn flipped(p: Point, flip_x: bool, flip_y: bool) -> Point {
+    Point { x: if flip_x { MAP_W - p.x } else { p.x }, y: if flip_y { MAP_H - p.y } else { p.y } }
+}
+
+/// Floods the river's course with water. It swings to one side and then the other as it goes.
+priv fn dig_river(mut rng: u32, mut tiles: [u8]) {
+    let (from, to) = river_ends(mut rng)
+    let dx: i32 = to.x - from.x
+    let dy: i32 = to.y - from.y
+    let reach: i32 = how_far(dx, dy)
+    let bends: i32 = reach / random_between(mut rng, 24, 38)
+    let side: i32 = if chance(mut rng, 50) { 1 } else { -1 }
+    let course: Vec<Point> = [from, from]
+    for i in 1..=bends {
+        let swing: i32 = side * random_between(mut rng, 4, 16)
+        side = - side
+        course.push(Point {
+            x: from.x + dx * i / (bends + 1) + swing * dy / reach
+            y: from.y + dy * i / (bends + 1) - swing * dx / reach
+        })
+    }
+    course.push(to)
+    course.push(to)
+    let radius: i32 = random_between(mut rng, 38, 60)
+    for i in 1..course.len() - 1 {
+        let a: Point = course[i - 1]
+        let b: Point = course[i]
+        let c: Point = course[i + 1]
+        // A curve from halfway a and b to halfway b and c, pulled towards b, joins the next smoothly.
+        for t in 0..=STEPS {
+            let s: i32 = STEPS - t
+            let whole: i32 = 2 * STEPS * STEPS
+            let x: i32 = FINE * (s * s * (a.x + b.x) + 4 * s * t * b.x + t * t * (b.x + c.x)) / whole
+            let y: i32 = FINE * (s * s * (a.y + b.y) + 4 * s * t * b.y + t * t * (b.y + c.y)) / whole
+            flood(mut tiles, x, y, radius)
+        }
+    }
+    smooth(mut tiles)
+}
+
+/// Evens out the banks where a single tile sticks out of them.
+priv fn smooth(mut tiles: [u8]) {
+    for y in 0..MAP_H {
+        for x in 0..MAP_W {
+            let water: i32 = 0
+            for to in beside(Point { x, y }) { if !on_map(to.x, to.y) || tiles[tile_at(to.x, to.y)] == TILE_WATER { water += 1 } }
+            let at: u64 = tile_at(x, y)
+            if water <= 1 { tiles[at] = TILE_GRASS } else if water >= 3 && tiles[at] == TILE_GRASS && on_map(x - 1, y - 1) && on_map(x + 1, y + 1) { tiles[at] = TILE_WATER }
+        }
+    }
+}
+
+/// Makes water of every tile whose middle lies within `radius` of a point, all in fine units.
+priv fn flood(mut tiles: [u8], x: i32, y: i32, radius: i32) {
+    let reach: i32 = radius / FINE + 1
+    for ty in y / FINE - reach..y / FINE + reach + 1 {
+        for tx in x / FINE - reach..x / FINE + reach + 1 {
+            if !on_map(tx, ty) { continue }
+            let dx: i32 = tx * FINE + FINE / 2 - x
+            let dy: i32 = ty * FINE + FINE / 2 - y
+            if dx * dx + dy * dy <= radius * radius { tiles[tile_at(tx, ty)] = TILE_WATER }
+        }
+    }
+}
+
+priv fn on_map(x: i32, y: i32) -> bool { x >= 0 && y >= 0 && x < MAP_W && y < MAP_H }
+
+/// The four tiles beside a tile, which may lie off the map.
+priv fn beside(p: Point) -> [Point; 4] {
+    [Point { x: p.x, y: p.y - 1 }, Point { x: p.x + 1, y: p.y }, Point { x: p.x, y: p.y + 1 }, Point { x: p.x - 1, y: p.y }]
+}
+
+/// Numbers the pieces of land that the water divides, from 1, tile by tile, and counts their tiles.
+priv fn find_banks(tiles: [u8]) -> (Vec<i32>, Vec<i32>) {
+    let bank: Vec<i32> = Vec.filled(tiles.len(), 0)
+    let sizes: Vec<i32> = []
+    let ahead: Vec<Point> = []
+    for y in 0..MAP_H {
+        for x in 0..MAP_W {
+            if tiles[tile_at(x, y)] == TILE_WATER || bank[tile_at(x, y)] > 0 { continue }
+            let name: i32 = sizes.len().to_i32() + 1
+            let size: i32 = 0
+            bank[tile_at(x, y)] = name
+            ahead.push(Point { x, y })
+            while (try ahead.pop()).ok() is .Some(p) {
+                size += 1
+                for to in beside(p) {
+                    if !on_map(to.x, to.y) { continue }
+                    let at: u64 = tile_at(to.x, to.y)
+                    if tiles[at] == TILE_WATER || bank[at] > 0 { continue }
+                    bank[at] = name
+                    ahead.push(to)
+                }
+            }
+            sizes.push(size)
+        }
+    }
+    (bank, sizes)
+}
+
+/// Every place where a bridge could go straight from one bank to the other.
+priv fn find_crossings(tiles: [u8], bank: [i32]) -> Vec<Crossing> {
+    let found: Vec<Crossing> = []
+    for level in [false, true] {
+        let lines: i32 = if level { MAP_H } else { MAP_W }
+        let length: i32 = if level { MAP_W } else { MAP_H }
+        for line in APPROACH..lines - APPROACH {
+            let from: i32 = 0
+            for t in 1..length {
+                let wet: bool = tiles[tile_on(level, line, t)] == TILE_WATER
+                let was_wet: bool = tiles[tile_on(level, line, t - 1)] == TILE_WATER
+                if wet && !was_wet { from = t }
+                if wet || !was_wet || from < APPROACH || t + APPROACH > length || t - from > LONGEST_BRIDGE { continue }
+                // Where the river bends, a line can cut a corner of it and end on the bank it left.
+                let near: i32 = bank[tile_on(level, line, from - 1)]
+                let over: i32 = bank[tile_on(level, line, t)]
+                let dry: bool = true
+                for k in 1..APPROACH {
+                    if bank[tile_on(level, line, from - 1 - k)] != near || bank[tile_on(level, line, t + k)] != over { dry = false }
+                }
+                if dry && near != over { found.push(Crossing { level, line, from, to: t - 1 }) }
+            }
+        }
+    }
+    found
+}
+
+/// The middle of the water a crossing spans.
+priv fn Crossing.middle(c: Crossing) -> Point {
+    let t: i32 = (c.from + c.to) / 2
+    if c.level { Point { x: t, y: c.line } } else { Point { x: c.line, y: t } }
+}
+
+/// Whether the street over `c` would run through the water that `other` spans, or close by it.
+priv fn passes(c: Crossing, other: Crossing) -> bool { c.line > other.from - 7 && c.line < other.to + 7 }
+
+/// Picks up to `count` crossings, well apart. The first is near the middle of the map, where the
+/// town begins; short ones are likelier, since nobody builds a long bridge first.
+priv fn choose_crossings(mut rng: u32, found: [Crossing], count: u64) -> Vec<Crossing> {
+    let chosen: Vec<Crossing> = []
+    while chosen.len() < count {
+        let best: Option<Crossing> = .None
+        let least: i32 = std.i32.MAX
+        for c in found {
+            let at: Point = c.middle()
+            let out: i32 = how_far(at.x - MAP_W / 2, at.y - MAP_H / 2)
+            let cost: i32 = (c.to - c.from) * 3 + if chosen.is_empty() { out + random_between(mut rng, 0, 12) } else { out / 4 + random_between(mut rng, 0, 24) }
+            if cost >= least { continue }
+            let apart: bool = true
+            for other in chosen {
+                let there: Point = other.middle()
+                if how_far(at.x - there.x, at.y - there.y) < 30 { apart = false }
+                if other.level == c.level {
+                    if (other.line - c.line).abs() < 12 { apart = false }
+                } else if passes(c, other) || passes(other, c) {
+                    apart = false
+                }
+            }
+            if apart {
+                best = .Some(c)
+                least = cost
+            }
+        }
+        let .Some(c) = best else { break }
+        chosen.push(c)
+    }
+    chosen
+}

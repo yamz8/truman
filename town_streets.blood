@@ -1,0 +1,402 @@
+/// The streets. The map is cut in two again and again, the biggest cuts first, and every cut is a
+/// street. What is left between them are the blocks. Cuts that end where another street begins
+/// make crossings, and the others stop at a T, so the town looks grown rather than drawn.
+namespace tinycity
+
+/// No side of a block is shorter than this, which leaves room for two rows of small lots.
+priv const MIN_SIDE: i32 = 5
+/// A cost that rules a cut out.
+priv const NEVER: i32 = 1_000_000
+
+/// The tiles between streets, from one corner to the other, both included.
+@derive(Copy)
+priv struct Block {
+    x0: i32
+    y0: i32
+    x1: i32
+    y1: i32
+}
+
+/// A street to be, along row `line` when `level`, or along column `line` when not.
+@derive(Copy)
+priv struct Cut {
+    level: bool
+    line: i32
+    main: bool = false
+    /// 1 leaves the street a dead end before its far side, and -1 before its near side.
+    stop: i32 = 0
+}
+
+/// What the town is laid out by.
+priv struct Plan {
+    rng: u32
+    crossings: Vec<Crossing>
+    /// The crossroads where the town began.
+    middle: Point
+    /// How far from there the town goes.
+    radius: i32
+    /// How much this town likes its streets to go straight on where they meet.
+    order: i32
+    blocks: Vec<Block>
+    /// For every tile, whether a main street runs there, and whether a street may end there.
+    main: Vec<bool>
+    ends: Vec<bool>
+    /// The one large park, once a block has been kept for it.
+    park: Option<Block>
+}
+
+/// How far a tile is from the middle of town.
+priv fn far_out(plan: Plan, x: i32, y: i32) -> i32 { how_far(x - plan.middle.x, y - plan.middle.y) }
+
+/// The first and last tile of a block across a cut: its columns for an upright one.
+priv fn span(b: Block, level: bool) -> (i32, i32) { if level { (b.y0, b.y1) } else { (b.x0, b.x1) } }
+
+priv fn block_middle(b: Block) -> Point { Point { x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2 } }
+
+/// Whether a block lies at the edge of the map, with no street round the outside.
+priv fn is_rim(b: Block) -> bool { b.x0 == 0 || b.y0 == 0 || b.x1 == MAP_W - 1 || b.y1 == MAP_H - 1 }
+
+priv fn paved(tile: u8) -> bool { tile == TILE_STREET || tile == TILE_BRIDGE }
+
+/// A bridge has water under it.
+priv fn wet(tile: u8) -> bool { tile == TILE_WATER || tile == TILE_BRIDGE }
+
+/// Cuts the whole map into streets and blocks, then takes away what leads nowhere.
+priv fn lay_streets(mut plan: Plan, mut tiles: [u8]) {
+    let todo: Vec<Block> = [Block { x0: 0, y0: 0, x1: MAP_W - 1, y1: MAP_H - 1 }]
+    let i: u64 = 0
+    while i < todo.len() {
+        let block: Block = todo[i]
+        i += 1
+        let .Some(cut) = choose_cut(mut plan, tiles, block) else {
+            plan.blocks.push(block)
+            continue
+        }
+        pave(mut plan, mut tiles, block, cut)
+        if cut.level {
+            todo.push(Block { y1: cut.line - 1, ..block })
+            todo.push(Block { y0: cut.line + 1, ..block })
+        } else {
+            todo.push(Block { x1: cut.line - 1, ..block })
+            todo.push(Block { x0: cut.line + 1, ..block })
+        }
+    }
+    trim(plan, mut tiles)
+    drop_cut_off(plan, mut tiles)
+}
+
+/// The next street through `block`, or none when it's done.
+priv fn choose_cut(mut plan: Plan, tiles: [u8], block: Block) -> Option<Cut> {
+    let wide: i32 = block.x1 - block.x0 + 1
+    let high: i32 = block.y1 - block.y0 + 1
+    let long: i32 = if wide > high { wide } else { high }
+    let short: i32 = if wide > high { high } else { wide }
+    if bridge_street(plan, block) is .Some(cut) {
+        // Now and then a street goes first that the bridge's own will end at.
+        let first: bool = cut.line == plan.crossings[0].line && cut.level == plan.crossings[0].level
+        if first || long < 50 || chance(mut plan.rng, 50) { return .Some(cut) }
+        return if best_cut(mut plan, tiles, block) is .Some(other) { .Some(other) } else { .Some(cut) }
+    }
+    if cross_street(plan, tiles, block) is .Some(cut) { return .Some(cut) }
+    let at: Point = block_middle(block)
+    let far: i32 = far_out(plan, at.x, at.y)
+    // Fields beyond the edge of town stay whole, and the edge is ragged.
+    if long < 38 && far > plan.radius + random_between(mut plan.rng, -9, 10) { return .None }
+    if plan.park.is_none() && !is_rim(block) && far > 14 && far < 42 && short >= 12 && short <= 18 && long <= 26 && is_dry(tiles, block) && chance(mut plan.rng, 40) {
+        plan.park = .Some(block)
+        return .None
+    }
+    if short > 7 + far / 14 || long > 12 + far / 8 {
+        if best_cut(mut plan, tiles, block) is .Some(cut) { return .Some(cut) }
+    }
+    if quay(tiles, block) is .Some(cut) { return .Some(cut) }
+    if far > 22 && short >= 9 && long >= 14 && chance(mut plan.rng, 45) { return dead_end(mut plan, tiles, block) }
+    .None
+}
+
+/// The street over a bridge that lies wholly inside `block`, if there is one.
+priv fn bridge_street(plan: Plan, block: Block) -> Option<Cut> {
+    for c in plan.crossings {
+        let (from, to) = span(block, c.level)
+        let (start, end) = span(block, !c.level)
+        if c.line < from + MIN_SIDE || c.line > to - MIN_SIDE || c.from < start + 2 || c.to > end - 2 { continue }
+        return .Some(Cut { level: c.level, line: c.line, main: true })
+    }
+    .None
+}
+
+/// The other main street, which meets the one over the first bridge in the middle of town.
+priv fn cross_street(plan: Plan, tiles: [u8], block: Block) -> Option<Cut> {
+    let first: Crossing = plan.crossings[0]
+    let level: bool = !first.level
+    let line: i32 = if level { plan.middle.y } else { plan.middle.x }
+    let (from, to) = span(block, level)
+    let (start, end) = span(block, first.level)
+    let beside: bool = start - 1 == first.line || end + 1 == first.line
+    if !beside || line < from + MIN_SIDE || line > to - MIN_SIDE { return .None }
+    if cut_cost(plan, tiles, block, level, line) > 60 { return .None }
+    .Some(Cut { level, line, main: true })
+}
+
+/// The cheapest cut through `block`: near its middle, across its long side, clear of the water,
+/// and in line with a street on the other side when chance has it so.
+priv fn best_cut(mut plan: Plan, tiles: [u8], block: Block) -> Option<Cut> {
+    let best: Option<Cut> = .None
+    let least: i32 = NEVER
+    for level in [false, true] {
+        let (from, to) = span(block, level)
+        let (start, end) = span(block, !level)
+        let size: i32 = to - from + 1
+        let other: i32 = end - start + 1
+        for line in from + MIN_SIDE..to - MIN_SIDE + 1 {
+            let off: i32 = (line * 2 - from - to).abs() * 20 / size
+            let cost: i32 = random_between(mut plan.rng, 0, 14) + cut_cost(plan, tiles, block, level, line)
+            if off > 5 { cost += (off - 5) * 2 }
+            if size < other { cost += (other - size) * 2 }
+            if cost < least {
+                best = .Some(Cut { level, line, main: other >= 70 })
+                least = cost
+            }
+        }
+    }
+    best
+}
+
+/// What a street along `line` costs for where it runs and how it ends.
+priv fn cut_cost(plan: Plan, tiles: [u8], block: Block, level: bool, line: i32) -> i32 {
+    let (start, end) = span(block, !level)
+    for c in plan.crossings {
+        let (near, far) = if c.level == level { (c.line - MIN_SIDE, c.line + MIN_SIDE) } else { (c.from - MIN_SIDE, c.to + MIN_SIDE) }
+        let within: bool = if c.level == level { c.from >= start && c.to <= end } else { c.line >= start - 1 && c.line <= end + 1 }
+        if within && line >= near && line <= far { return NEVER }
+    }
+    let cost: i32 = 0
+    for joint in [end_cost(tiles, level, line, start - 1, start - 2), end_cost(tiles, level, line, end + 1, end + 2)] {
+        cost += if joint < 0 { - plan.order } else { joint }
+    }
+    for t in start..end + 1 {
+        if wet(tiles[tile_on(level, line, t)]) {
+            cost += 4
+        } else if wet(tiles[tile_on(level, line - 1, t)]) || wet(tiles[tile_on(level, line + 1, t)]) {
+            cost += 2
+        }
+    }
+    cost
+}
+
+/// What it costs a street along `line` to end at tile `edge`, with `beyond` the next tile on.
+priv fn end_cost(tiles: [u8], level: bool, line: i32, edge: i32, beyond: i32) -> i32 {
+    let length: i32 = if level { MAP_W } else { MAP_H }
+    if edge < 0 || edge >= length { return 0 }
+    // Nobody can turn off halfway over a bridge.
+    if tiles[tile_on(level, line, edge)] == TILE_BRIDGE { return NEVER }
+    if beyond < 0 || beyond >= length || tiles[tile_on(level, line, edge)] != TILE_STREET { return 0 }
+    if paved(tiles[tile_on(level, line, beyond)]) { return -1 }
+    // Two streets that miss each other by a tile or two look like a mistake.
+    for k in [-2i32, -1, 1, 2] { if paved(tiles[tile_on(level, line + k, beyond)]) { return NEVER } }
+    0
+}
+
+/// A street along the water, a tile of grass away, with a dry block behind it.
+priv fn quay(tiles: [u8], block: Block) -> Option<Cut> {
+    if is_dry(tiles, block) { return .None }
+    let best: Option<Cut> = .None
+    let most: i32 = 0
+    for level in [false, true] {
+        let (from, to) = span(block, level)
+        let (start, end) = span(block, !level)
+        for way in [1i32, -1] {
+            let near: i32 = if way > 0 { from } else { to }
+            if !dry_line(tiles, level, near, start - 1, end + 1) { continue }
+            for k in 0..to - from {
+                let line: i32 = near + way * k
+                if !dry_line(tiles, level, line + way, start - 1, end + 1) { break }
+                if k < MIN_SIDE { continue }
+                let cost: i32 = end_cost(tiles, level, line, start - 1, start - 2) + end_cost(tiles, level, line, end + 1, end + 2)
+                let gain: i32 = (k - cost / 4) * (end - start + 1)
+                if gain > most {
+                    best = .Some(Cut { level, line })
+                    most = gain
+                }
+            }
+        }
+    }
+    best
+}
+
+priv fn dry_line(tiles: [u8], level: bool, line: i32, from: i32, to: i32) -> bool {
+    let length: i32 = if level { MAP_W } else { MAP_H }
+    for t in from..to + 1 { if t >= 0 && t < length && wet(tiles[tile_on(level, line, t)]) { return false } }
+    true
+}
+
+priv fn is_dry(tiles: [u8], block: Block) -> bool {
+    for y in block.y0..block.y1 + 1 { if !dry_line(tiles, true, y, block.x0, block.x1) { return false } }
+    true
+}
+
+/// A short street into the middle of a deep block, for the houses round its end.
+priv fn dead_end(mut plan: Plan, tiles: [u8], block: Block) -> Option<Cut> {
+    if !is_dry(tiles, block) { return .None }
+    let level: bool = block.y1 - block.y0 > block.x1 - block.x0
+    let (from, to) = span(block, level)
+    let (start, end) = span(block, !level)
+    let line: i32 = (from + to) / 2 + random_between(mut plan.rng, -1, 2)
+    if line - from < MIN_SIDE || to - line < MIN_SIDE { return .None }
+    let stop: i32 = if chance(mut plan.rng, 50) { 1 } else { -1 }
+    for way in [stop, - stop] {
+        let edge: i32 = if way > 0 { start - 1 } else { end + 1 }
+        let beyond: i32 = if way > 0 { start - 2 } else { end + 2 }
+        let length: i32 = if level { MAP_W } else { MAP_H }
+        if edge < 0 || edge >= length || !paved(tiles[tile_on(level, line, edge)]) { continue }
+        if end_cost(tiles, level, line, edge, beyond) == NEVER { continue }
+        return .Some(Cut { level, line, stop: way })
+    }
+    .None
+}
+
+/// Paves a cut from side to side of `block`, bridging the water only at a chosen crossing.
+priv fn pave(mut plan: Plan, mut tiles: [u8], block: Block, cut: Cut) {
+    let (start, end) = span(block, !cut.level)
+    let length: i32 = if cut.level { MAP_W } else { MAP_H }
+    let from: i32 = if cut.stop < 0 { start + 4 } else { start - 1 }
+    let to: i32 = if cut.stop > 0 { end - 4 } else { end + 1 }
+    for t in from..to + 1 {
+        if t < 0 || t >= length { continue }
+        let at: u64 = tile_on(cut.level, cut.line, t)
+        if cut.main { plan.main[at] = true }
+        // Main streets go on beyond the map, and a dead end is meant to be one.
+        let out: bool = cut.main && (t == 0 || t == length - 1)
+        let closed: bool = cut.stop > 0 && t == to || cut.stop < 0 && t == from
+        if out || closed { plan.ends[at] = true }
+        if tiles[at] == TILE_GRASS { tiles[at] = TILE_STREET }
+        if tiles[at] != TILE_WATER { continue }
+        for c in plan.crossings {
+            if c.level == cut.level && c.line == cut.line && t >= c.from && t <= c.to && from < c.from && to > c.to { tiles[at] = TILE_BRIDGE }
+        }
+    }
+}
+
+/// The paved tiles beside a tile: how many, and one of them.
+priv fn paved_beside(tiles: [u8], x: i32, y: i32) -> (i32, Point) {
+    let count: i32 = 0
+    let one: Point = Point { x, y }
+    for to in beside(Point { x, y }) {
+        if on_map(to.x, to.y) && paved(tiles[tile_at(to.x, to.y)]) {
+            count += 1
+            one = to
+        }
+    }
+    (count, one)
+}
+
+/// Takes up a paved tile, and leaves what was under it.
+priv fn unpave(mut tiles: [u8], at: u64) { tiles[at] = if tiles[at] == TILE_BRIDGE { TILE_WATER } else { TILE_GRASS } }
+
+/// Takes up every street that ends at the water or the edge of the map, back to the last crossing.
+priv fn trim(plan: Plan, mut tiles: [u8]) {
+    for y in 0..MAP_H {
+        for x in 0..MAP_W {
+            let at: Point = Point { x, y }
+            loop {
+                let i: u64 = tile_at(at.x, at.y)
+                let (count, one) = paved_beside(tiles, at.x, at.y)
+                if !paved(tiles[i]) || plan.ends[i] || count > 1 { break }
+                unpave(mut tiles, i)
+                at = one
+            }
+        }
+    }
+}
+
+/// Takes up the streets that can't be reached from the middle of town.
+priv fn drop_cut_off(plan: Plan, mut tiles: [u8]) {
+    let reached: Vec<bool> = Vec.filled(tiles.len(), false)
+    let ahead: Vec<Point> = [plan.middle]
+    reached[tile_at(plan.middle.x, plan.middle.y)] = true
+    while (try ahead.pop()).ok() is .Some(p) {
+        for to in beside(p) {
+            if !on_map(to.x, to.y) || reached[tile_at(to.x, to.y)] || !paved(tiles[tile_at(to.x, to.y)]) { continue }
+            reached[tile_at(to.x, to.y)] = true
+            ahead.push(to)
+        }
+    }
+    for i in 0..tiles.len() { if paved(tiles[i]) && !reached[i] { unpave(mut tiles, i) } }
+}
+
+/// Reads the nodes and streets off the paved tiles. False when there are too many.
+priv fn find_streets(tiles: [u8], mut nodes: [Node], mut streets: [Street], mut counts: Counts) -> bool {
+    let node_at: Vec<i32> = Vec.filled(tiles.len(), -1)
+    for y in 0..MAP_H {
+        for x in 0..MAP_W {
+            if !is_node(tiles, x, y) { continue }
+            if counts.nodes.to_u64() == MAX_NODES { return false }
+            node_at[tile_at(x, y)] = counts.nodes.to_i32()
+            nodes[counts.nodes.to_u64()] = Node { x: tile_middle(x), y: tile_middle(y) }
+            counts.nodes += 1
+        }
+    }
+    for a in 0..counts.nodes.to_i32() {
+        let x: i32 = nodes[a.to_u64()].x / UNIT
+        let y: i32 = nodes[a.to_u64()].y / UNIT
+        for step in [Point { x: 1, y: 0 }, Point { x: 0, y: 1 }] {
+            let to: Point = Point { x: x + step.x, y: y + step.y }
+            if !on_map(to.x, to.y) || !paved(tiles[tile_at(to.x, to.y)]) { continue }
+            let bridge: i32 = if tiles[tile_at(to.x, to.y)] == TILE_BRIDGE { 1 } else { 0 }
+            while node_at[tile_at(to.x, to.y)] < 0 { to = Point { x: to.x + step.x, y: to.y + step.y } }
+            if counts.streets.to_u64() == MAX_STREETS { return false }
+            connect(mut nodes, mut streets, mut counts, a, node_at[tile_at(to.x, to.y)], bridge)
+        }
+    }
+    true
+}
+
+/// A paved tile is a node unless the street goes straight on through it. The ends of a bridge are
+/// nodes too, so that closing it closes nothing else.
+priv fn is_node(tiles: [u8], x: i32, y: i32) -> bool {
+    let tile: u8 = tiles[tile_at(x, y)]
+    if tile != TILE_STREET { return false }
+    let around: [u8; 4] = [TILE_GRASS, TILE_GRASS, TILE_GRASS, TILE_GRASS]
+    if y > 0 { around[NORTH] = tiles[tile_at(x, y - 1)] }
+    if x + 1 < MAP_W { around[EAST] = tiles[tile_at(x + 1, y)] }
+    if y + 1 < MAP_H { around[SOUTH] = tiles[tile_at(x, y + 1)] }
+    if x > 0 { around[WEST] = tiles[tile_at(x - 1, y)] }
+    for b in around { if b == TILE_BRIDGE { return true } }
+    let upright: bool = paved(around[NORTH]) && paved(around[SOUTH]) && !paved(around[EAST]) && !paved(around[WEST])
+    let level: bool = paved(around[EAST]) && paved(around[WEST]) && !paved(around[NORTH]) && !paved(around[SOUTH])
+    !(upright || level)
+}
+
+/// Adds the street from node `a` to node `b`, which lies east or south of it on the same line.
+priv fn connect(mut nodes: [Node], mut streets: [Street], mut counts: Counts, a: i32, b: i32, bridge: i32) {
+    let from: Node = nodes[a.to_u64()]
+    let to: Node = nodes[b.to_u64()]
+    let id: i32 = counts.streets.to_i32()
+    streets[id.to_u64()] = Street { a, b, length: (to.x - from.x) + (to.y - from.y), bridge }
+    let leave: u64 = if from.y == to.y { EAST } else { SOUTH }
+    nodes[a.to_u64()].links[leave] = id
+    nodes[b.to_u64()].links[(leave + 2) % 4] = id
+    counts.streets += 1
+}
+
+/// How many parts the town falls into when every bridge is closed.
+priv fn count_parts(nodes: [Node], streets: [Street]) -> i32 {
+    let reached: Vec<bool> = Vec.filled(nodes.len(), false)
+    let parts: i32 = 0
+    for start in 0..nodes.len().to_i32() {
+        if reached[start.to_u64()] { continue }
+        parts += 1
+        reached[start.to_u64()] = true
+        let ahead: Vec<i32> = [start]
+        while (try ahead.pop()).ok() is .Some(node) {
+            for link in nodes[node.to_u64()].links {
+                if link < 0 || streets[link.to_u64()].bridge == 1 { continue }
+                let to: i32 = other_end(streets[link.to_u64()], node)
+                if reached[to.to_u64()] { continue }
+                reached[to.to_u64()] = true
+                ahead.push(to)
+            }
+        }
+    }
+    parts
+}

@@ -1,84 +1,67 @@
-/// Lays out a town: its streets, and what stands along them.
+/// Lays out a town: its river and streets, and what stands along them.
 namespace tinycity
 
-const BLOCK: i32 = 11
-
-/// What stands on a lot: mostly workplaces in the middle of town, mostly homes at its edges.
-priv fn lot_kind(mut rng: u32, x: i32, y: i32) -> i32 {
-    let dx: i32 = (x * 2 - MAP_W) * 10 / MAP_W
-    let dy: i32 = (y * 2 - MAP_H) * 10 / MAP_H
-    let far: i32 = dx * dx + dy * dy
-    let roll: i32 = random_between(mut rng, 0, 100)
-    let work_share: i32 = if far < 14 { 60 } else if far < 50 { 28 } else { 6 }
-    if roll < work_share { return KIND_WORK }
-    if roll > 97 { KIND_SCHOOL } else if roll > 92 { KIND_SHOP } else if roll > 88 { KIND_CAFE } else { KIND_HOME }
-}
+/// Random streams of the seed for towns start here, far beyond those of people.
+priv const TOWN_STREAM: u32 = 0xf000_0000
+/// How many plans to draw before settling for the last one. Most seeds need one or two.
+priv const PLANS: u32 = 64
 
 /// Builds the town for `seed` into arrays of at least `MAX_*` zeroed or default items.
 pub fn generate(seed: u32, mut tiles: [u8], mut nodes: [Node], mut streets: [Street], mut buildings: [Building]) -> Counts {
-    let rng: u32 = seed_stream(seed, 0)
-    let across: i32 = (MAP_W - 1) / BLOCK + 1
-    let down: i32 = (MAP_H - 1) / BLOCK + 1
     let counts: Counts = Counts {}
-    for tile in mut tiles { tile = TILE_GRASS }
-    for ny in 0..down {
-        for nx in 0..across {
-            nodes[counts.nodes.to_u64()] = Node { x: tile_middle(nx * BLOCK), y: tile_middle(ny * BLOCK) }
-            counts.nodes += 1
-        }
-    }
-    for ny in 0..down {
-        for nx in 0..across {
-            let here: i32 = ny * across + nx
-            if nx + 1 < across {
-                connect(mut nodes, mut streets, mut counts, here, here + 1)
-                for t in 0..BLOCK + 1 { tiles[tile_at(nx * BLOCK + t, ny * BLOCK)] = TILE_STREET }
-            }
-            if ny + 1 < down {
-                connect(mut nodes, mut streets, mut counts, here, here + across)
-                for t in 0..BLOCK + 1 { tiles[tile_at(nx * BLOCK, ny * BLOCK + t)] = TILE_STREET }
-            }
-        }
-    }
-    for by in 0..down - 1 {
-        for bx in 0..across - 1 {
-            let north: i32 = nodes[(by * across + bx).to_u64()].links[EAST]
-            let south: i32 = nodes[((by + 1) * across + bx).to_u64()].links[EAST]
-            for slot: i32 in 0..6 {
-                let on_north: bool = slot < 3
-                let left: i32 = bx * BLOCK + 1 + slot % 3 * 3
-                let top: i32 = by * BLOCK + if on_north { 1 } else { 7 }
-                // The first of each kind is certain, so that nobody is left without one.
-                let n: i32 = counts.buildings.to_i32()
-                let rolled: i32 = lot_kind(mut rng, left, top)
-                let kind: i32 = if n < 6 { n } else { rolled }
-                let along: i32 = (left + 1 - bx * BLOCK) * UNIT
-                let height: i32 = if kind == KIND_WORK { random_between(mut rng, 3, 10) } else { random_between(mut rng, 1, 4) }
-                buildings[n.to_u64()] = Building {
-                    x: left, y: top, w: 3, h: 4, kind, height
-                    street: if on_north { north } else { south }
-                    along
-                    door_x: tile_middle(left + 1)
-                    door_y: tile_middle((by + if on_north { 0 } else { 1 }) * BLOCK)
-                }
-                counts.buildings += 1
-                for ty in top..top + 4 {
-                    for tx in left..left + 3 { tiles[tile_at(tx, ty)] = if kind == KIND_PARK { TILE_PARK } else { TILE_LOT } }
-                }
-            }
-        }
+    for plan in 0..PLANS {
+        counts = Counts {}
+        if draw_plan(seed_stream(seed, TOWN_STREAM + plan), mut tiles, mut nodes, mut streets, mut buildings, mut counts) { break }
     }
     counts
 }
 
-/// Adds the street from node `a` to node `b`, which lies east or south of it on the same line.
-priv fn connect(mut nodes: [Node], mut streets: [Street], mut counts: Counts, a: i32, b: i32) {
-    let from: Node = nodes[a.to_u64()]
-    let to: Node = nodes[b.to_u64()]
-    let id: i32 = counts.streets.to_i32()
-    streets[id.to_u64()] = Street { a, b, length: (to.x - from.x) + (to.y - from.y) }
-    let leave: u64 = if from.y == to.y { EAST } else { SOUTH }
-    nodes[a.to_u64()].links[leave] = id
-    nodes[b.to_u64()].links[(leave + 2) % 4] = id
-    counts.streets += 1
+/// Draws one plan from the random state `start`. False when it isn't a town worth living in: a river that divides it
+/// badly, too few bridges, or too few homes or jobs.
+priv fn draw_plan(start: u32, mut tiles: [u8], mut nodes: [Node], mut streets: [Street], mut buildings: [Building], mut counts: Counts) -> bool {
+    for tile in mut tiles { tile = TILE_GRASS }
+    let rng: u32 = start
+    dig_river(mut rng, mut tiles)
+    let (bank, sizes) = find_banks(tiles)
+    if sizes.len() != 2 || sizes[0] * 4 < sizes[1] || sizes[1] * 4 < sizes[0] { return false }
+    let bridges: u64 = random_between(mut rng, 2, 5).to_u64()
+    let crossings: Vec<Crossing> = choose_crossings(mut rng, find_crossings(tiles, bank), bridges)
+    if crossings.len() < 2 { return false }
+    let first: Crossing = crossings[0]
+    // The town began a short walk from its first bridge, on the bank with more room.
+    let length: i32 = if first.level { MAP_W } else { MAP_H }
+    let walk: i32 = random_between(mut rng, 9, 15)
+    let t: i32 = if first.from > length - first.to { first.from - walk } else { first.to + walk }
+    let plan: Plan = Plan {
+        rng: next_random(mut rng)
+        crossings
+        middle: if first.level { Point { x: t, y: first.line } } else { Point { x: first.line, y: t } }
+        radius: random_between(mut rng, 68, 84)
+        order: random_between(mut rng, -2, 10)
+        blocks: []
+        main: Vec.filled(tiles.len(), false)
+        ends: Vec.filled(tiles.len(), false)
+        park: .None
+    }
+    lay_streets(mut plan, mut tiles)
+    if !find_streets(tiles, mut nodes, mut streets, mut counts) { return false }
+    let count: u64 = counts.streets.to_u64()
+    let lots: Vec<Building> = build_lots(mut plan, mut tiles, nodes, streets[0..count])
+    if lots.len() > MAX_BUILDINGS { return false }
+    for i in 0..lots.len() { buildings[i] = lots[i] }
+    counts.buildings = lots.len().to_u32()
+    is_liveable(nodes[0..counts.nodes.to_u64()], streets[0..count], lots)
+}
+
+/// Whether there are bridges enough, homes and jobs enough, and some of everything else. Each bank
+/// must hold together by itself, so that no one bridge is the only way to anywhere.
+priv fn is_liveable(nodes: [Node], streets: [Street], lots: [Building]) -> bool {
+    let bridges: i32 = 0
+    for s in streets { bridges += s.bridge }
+    let kinds: [i32; 6] = [0, 0, 0, 0, 0, 0]
+    for b in lots { kinds[b.kind.to_u64()] += 1 }
+    let homes: i32 = kinds[KIND_HOME.to_u64()]
+    let jobs: i32 = kinds[KIND_WORK.to_u64()]
+    if bridges < 2 || count_parts(nodes, streets) != 2 { return false }
+    nodes.len() <= 250 && homes >= 400 && homes <= 900 && jobs >= 120 && jobs <= 350 && kinds[KIND_SCHOOL.to_u64()] >= 2 && kinds[KIND_PARK.to_u64()] >= 5 && kinds[KIND_SHOP.to_u64()] >= 10 && kinds[KIND_CAFE.to_u64()] >= 10
 }

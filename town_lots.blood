@@ -1,0 +1,388 @@
+/// What stands between the streets: a tall centre, a mixed ring round it, yards by the river, and
+/// neighbourhoods of homes, each with a park, shops and a cafe of its own.
+namespace tinycity
+
+/// How far the centre goes, and the ring round it.
+priv const CENTRE: i32 = 17
+priv const RING: i32 = 31
+/// The yards are the blocks this near the one they started from.
+priv const YARDS: i32 = 17
+/// Neighbourhoods have their hearts at least this far apart.
+priv const NEIGHBOURS: i32 = 20
+
+@derive(Copy, Eq)
+priv enum Zone {
+    Centre
+    Ring
+    Yards
+    Homes
+    Fields
+}
+
+/// How tightly homes stand: how wide and deep their lots are, and how often a gap follows one.
+@derive(Copy)
+priv struct Style {
+    narrow: i32
+    wide: i32
+    deep: i32
+    gap: i32
+}
+
+/// One side of a block: tiles `from` to `to` along the street on row or column `line`. The lots lie
+/// `way` of it, and the block goes on for `depth` tiles.
+@derive(Copy)
+priv struct Side {
+    level: bool
+    line: i32
+    from: i32
+    to: i32
+    way: i32
+    depth: i32
+}
+
+priv struct Land {
+    /// The street each paved tile belongs to, or -1. Bridges own none, since a door on one would
+    /// be cut off when it closes.
+    street_at: Vec<i32>
+    lots: Vec<Building>
+    yards: Point
+    /// The hearts of the neighbourhoods, and how the homes near each stand.
+    hearts: Vec<Point>
+    styles: Vec<Style>
+}
+
+/// Builds on the blocks and returns what stands there.
+priv fn build_lots(mut plan: Plan, mut tiles: [u8], nodes: [Node], streets: [Street]) -> Vec<Building> {
+    let land: Land = Land {
+        street_at: name_streets(nodes, streets)
+        lots: []
+        yards: choose_yards(mut plan, tiles)
+        hearts: []
+        styles: []
+    }
+    let blocks: Vec<Block> = plan.blocks.clone()
+    if nearest_block(plan, land, tiles, plan.middle, .Centre) is .Some(square) {
+        lay_park(mut land, mut tiles, nodes, streets, square, 9, 8)
+    }
+    if plan.park is .Some(park) { lay_park(mut land, mut tiles, nodes, streets, park, MAP_W, MAP_H) }
+    settle(mut plan, mut land, mut tiles, nodes, streets)
+    for block in blocks {
+        let zone: Zone = zone_of(plan, land, block_middle(block))
+        let wet: bool = !is_dry(tiles, block)
+        if wet && chance(mut plan.rng, 35) {
+            // The banks are green in places, and some of that is a park.
+            if zone != .Fields && zone != .Yards && chance(mut plan.rng, 60) { let _ = place(mut land, mut tiles, nodes, streets, block, KIND_PARK, 14, 6, 0) }
+            continue
+        }
+        if zone == .Fields && !chance(mut plan.rng, 30) { continue }
+        for side in sides(block) { fill(mut plan, mut land, mut tiles, nodes, streets, side, zone) }
+    }
+    open_shops(plan, mut land)
+    move land.lots
+}
+
+/// The street each paved tile belongs to.
+priv fn name_streets(nodes: [Node], streets: [Street]) -> Vec<i32> {
+    let names: Vec<i32> = Vec.filled((MAP_W * MAP_H).to_u64(), -1)
+    for i in 0..streets.len() {
+        let street: Street = streets[i]
+        if street.bridge == 1 { continue }
+        let a: Node = nodes[street.a.to_u64()]
+        let level: bool = a.y == nodes[street.b.to_u64()].y
+        for t in 0..street.length / UNIT + 1 {
+            names[tile_at(a.x / UNIT + if level { t } else { 0 }, a.y / UNIT + if level { 0 } else { t })] = i.to_i32()
+        }
+    }
+    names
+}
+
+priv fn zone_of(plan: Plan, land: Land, at: Point) -> Zone {
+    let far: i32 = far_out(plan, at.x, at.y)
+    if far <= CENTRE { return .Centre }
+    if how_far(at.x - land.yards.x, at.y - land.yards.y) <= YARDS { return .Yards }
+    if far <= RING { return .Ring }
+    if far <= plan.radius { .Homes } else { .Fields }
+}
+
+/// The yards grew up by the water, out of the centre.
+priv fn choose_yards(mut plan: Plan, tiles: [u8]) -> Point {
+    let best: Point = Point { x: - MAP_W, y: - MAP_H }
+    let least: i32 = std.i32.MAX
+    for block in plan.blocks {
+        let at: Point = block_middle(block)
+        let far: i32 = far_out(plan, at.x, at.y)
+        if is_dry(tiles, block) || far < CENTRE + YARDS || far > plan.radius - 8 { continue }
+        let cost: i32 = random_between(mut plan.rng, 0, 100)
+        if cost < least {
+            best = at
+            least = cost
+        }
+    }
+    best
+}
+
+priv fn area(b: Block) -> i32 { (b.x1 - b.x0 + 1) * (b.y1 - b.y0 + 1) }
+
+/// The block of `zone` nearest `to` that is dry and not built on yet.
+priv fn nearest_block(plan: Plan, land: Land, tiles: [u8], to: Point, zone: Zone) -> Option<Block> {
+    let best: Option<Block> = .None
+    let least: i32 = std.i32.MAX
+    for block in plan.blocks {
+        let at: Point = block_middle(block)
+        let away: i32 = how_far(at.x - to.x, at.y - to.y)
+        if away >= least || zone_of(plan, land, at) != zone || !is_bare(tiles, block) { continue }
+        best = .Some(block)
+        least = away
+    }
+    best
+}
+
+priv fn is_bare(tiles: [u8], b: Block) -> bool {
+    for y in b.y0..b.y1 + 1 { for x in b.x0..b.x1 + 1 { if tiles[tile_at(x, y)] != TILE_GRASS { return false } } }
+    true
+}
+
+/// Finds the neighbourhoods' hearts, far from each other, and gives each a park, and every second one a school.
+priv fn settle(mut plan: Plan, mut land: Land, mut tiles: [u8], nodes: [Node], streets: [Street]) {
+    loop {
+        let best: Option<Block> = .None
+        let most: i32 = NEIGHBOURS
+        for block in plan.blocks {
+            let at: Point = block_middle(block)
+            if zone_of(plan, land, at) != .Homes || !is_bare(tiles, block) || is_rim(block) { continue }
+            let near: i32 = far_out(plan, at.x, at.y) + random_between(mut plan.rng, 0, 6)
+            for heart in land.hearts {
+                let away: i32 = how_far(at.x - heart.x, at.y - heart.y)
+                if away < near { near = away }
+            }
+            if near > most {
+                best = .Some(block)
+                most = near
+            }
+        }
+        let .Some(block) = best else { break }
+        let heart: Point = block_middle(block)
+        // Terraces, cottages or houses in gardens.
+        land.styles.push(match random_between(mut plan.rng, 0, 3) {
+            0 => Style { narrow: 2, wide: 3, deep: 4, gap: 4 }
+            1 => Style { narrow: 2, wide: 3, deep: 3, gap: 22 }
+            _ => Style { narrow: 2, wide: 4, deep: 4, gap: 35 }
+        })
+        land.hearts.push(heart)
+        lay_park(mut land, mut tiles, nodes, streets, block, 8, 7)
+        if land.hearts.len() % 2 == 0 && nearest_block(plan, land, tiles, heart, .Homes) is .Some(yard) {
+            let _ = place(mut land, mut tiles, nodes, streets, yard, KIND_SCHOOL, 7, 5, random_between(mut plan.rng, 2, 4))
+        }
+    }
+}
+
+/// Makes a park of all of `block`, or of a corner of it when it's larger than `wide` by `high`.
+priv fn lay_park(mut land: Land, mut tiles: [u8], nodes: [Node], streets: [Street], block: Block, wide: i32, high: i32) {
+    let b: Block = block
+    if b.x1 - b.x0 + 1 > wide + 3 { b.x1 = b.x0 + wide - 1 }
+    if b.y1 - b.y0 + 1 > high + 3 { b.y1 = b.y0 + high - 1 }
+    if is_bare(tiles, b) && door_beside(land, tiles, b) is .Some(door) {
+        put(mut land, mut tiles, nodes, streets, Building { x: b.x0, y: b.y0, w: b.x1 - b.x0 + 1, h: b.y1 - b.y0 + 1, kind: KIND_PARK }, door)
+    }
+}
+
+/// The tile for a park's gate: on the street, by the middle of the side that has one.
+priv fn door_beside(land: Land, tiles: [u8], b: Block) -> Option<Point> {
+    let best: Option<Point> = .None
+    let least: i32 = std.i32.MAX
+    for side in sides(b) {
+        for t in side.from..side.to + 1 {
+            let off: i32 = (t * 2 - side.from - side.to).abs()
+            if off >= least || !fronts(land, tiles, side, t) { continue }
+            best = .Some(if side.level { Point { x: t, y: side.line } } else { Point { x: side.line, y: t } })
+            least = off
+        }
+    }
+    best
+}
+
+/// The four sides of a block, the long ones first: their lots take the corners.
+priv fn sides(b: Block) -> [Side; 4] {
+    let north: Side = Side { level: true, line: b.y0 - 1, from: b.x0, to: b.x1, way: 1, depth: b.y1 - b.y0 + 1 }
+    let south: Side = Side { line: b.y1 + 1, way: -1, ..north }
+    let west: Side = Side { level: false, line: b.x0 - 1, from: b.y0, to: b.y1, way: 1, depth: b.x1 - b.x0 + 1 }
+    let east: Side = Side { line: b.x1 + 1, way: -1, ..west }
+    if b.x1 - b.x0 >= b.y1 - b.y0 { [north, south, west, east] } else { [west, east, north, south] }
+}
+
+/// True when a lot at `t` along `side` would have a street before it and grass to stand on.
+priv fn fronts(land: Land, tiles: [u8], side: Side, t: i32) -> bool {
+    let lines: i32 = if side.level { MAP_H } else { MAP_W }
+    if side.line < 0 || side.line >= lines { return false }
+    land.street_at[tile_on(side.level, side.line, t)] >= 0 && tiles[tile_on(side.level, side.line + side.way, t)] == TILE_GRASS
+}
+
+/// How many tiles from `t` along `side` a lot could front, up to `most`.
+priv fn frontage(land: Land, tiles: [u8], side: Side, t: i32, most: i32) -> i32 {
+    let run: i32 = 0
+    while run < most && t + run <= side.to && fronts(land, tiles, side, t + run) { run += 1 }
+    run
+}
+
+/// How deep a lot of width `w` at `t` along `side` can be.
+priv fn room(tiles: [u8], side: Side, t: i32, w: i32) -> i32 {
+    for d in 1..side.depth + 1 {
+        for k in 0..w { if tiles[tile_on(side.level, side.line + side.way * d, t + k)] != TILE_GRASS { return d - 1 } }
+    }
+    side.depth
+}
+
+/// Places one large lot of `kind` on the side of `block` where it can be largest. False when no
+/// side has room for a fair one.
+priv fn place(mut land: Land, mut tiles: [u8], nodes: [Node], streets: [Street], block: Block, kind: i32, wide: i32, deep: i32, height: i32) -> bool {
+    let best: Option<(Side, i32, i32, i32)> = .None
+    let most: i32 = 14
+    for side in sides(block) {
+        for t in side.from..side.to + 1 {
+            for w in 4..frontage(land, tiles, side, t, wide) + 1 {
+                let space: i32 = room(tiles, side, t, w)
+                let d: i32 = if space < deep { space } else { deep }
+                if d >= 3 && w * d > most {
+                    best = .Some((side, t, w, d))
+                    most = w * d
+                }
+            }
+        }
+    }
+    let .Some((side, t, w, d)) = best else { return false }
+    put_on(mut land, mut tiles, nodes, streets, side, t, w, d, kind, height)
+    true
+}
+
+/// Fills one side of a block with lots, each as deep as suits it. Two rows that share a block meet
+/// in the middle, and what is left between deep ones is garden.
+priv fn fill(mut plan: Plan, mut land: Land, mut tiles: [u8], nodes: [Node], streets: [Street], side: Side, zone: Zone) {
+    let t: i32 = side.from
+    while t <= side.to {
+        let at: Point = if side.level { Point { x: t, y: side.line } } else { Point { x: side.line, y: t } }
+        if frontage(land, tiles, side, t, 2) < 2 {
+            t += 1
+            continue
+        }
+        let far: i32 = far_out(plan, at.x, at.y)
+        let kind: i32 = choose_kind(mut plan.rng, zone, plan.main[tile_at(at.x, at.y)])
+        let style: Style = style_of(land, zone, kind, at)
+        let run: i32 = frontage(land, tiles, side, t, style.wide + style.narrow)
+        let w: i32 = random_between(mut plan.rng, style.narrow, style.wide + 1)
+        // Don't leave a strip too thin for the next lot.
+        if run - w < 2 { w = if run <= style.wide + 1 { run } else { run - 2 } }
+        let space: i32 = room(tiles, side, t, w)
+        let across: i32 = side.line + side.way * (side.depth + 1)
+        let shared: bool = space == side.depth && space > 4 && fronts(land, tiles, Side { line: across, way: - side.way, ..side }, t + w / 2)
+        let d: i32 = if shared { space / 2 + if space > 6 { random_between(mut plan.rng, -1, 2) } else { 0 } } else { space }
+        if d > style.deep { d = style.deep - if style.deep > 3 { random_between(mut plan.rng, 0, 2) } else { 0 } }
+        if d < 2 {
+            t += 1
+            continue
+        }
+        let height: i32 = choose_height(mut plan.rng, zone, kind, far)
+        put_on(mut land, mut tiles, nodes, streets, side, t, w, d, kind, height)
+        t += w
+        if chance(mut plan.rng, style.gap) { t += 1 }
+        // Farms lie well apart.
+        if zone == .Fields { t += random_between(mut plan.rng, 3, 14) }
+    }
+}
+
+priv fn choose_kind(mut rng: u32, zone: Zone, main: bool) -> i32 {
+    // Of a hundred: workplaces, then shops, then cafes. The rest are homes.
+    let (work, shop, cafe): (i32, i32, i32) = match zone {
+        .Centre => if main { (56, 22, 14) } else { (74, 8, 8) }
+        .Ring => if main { (42, 13, 8) } else { (46, 2, 2) }
+        .Yards => (94, 2, 4)
+        .Homes => if main { (16, 4, 3) } else { (8, 0, 0) }
+        .Fields => (10, 0, 0)
+    }
+    let roll: i32 = random_between(mut rng, 0, 100)
+    if roll < work { KIND_WORK } else if roll < work + shop { KIND_SHOP } else if roll < work + shop + cafe { KIND_CAFE } else { KIND_HOME }
+}
+
+priv fn style_of(land: Land, zone: Zone, kind: i32, at: Point) -> Style {
+    if kind == KIND_SHOP || kind == KIND_CAFE { return Style { narrow: 2, wide: 3, deep: 4, gap: 5 } }
+    match zone {
+        .Centre => Style { narrow: 3, wide: 4, deep: 6, gap: 6 }
+        .Ring => if kind == KIND_WORK { Style { narrow: 3, wide: 4, deep: 5, gap: 10 } } else { Style { narrow: 2, wide: 3, deep: 4, gap: 8 } }
+        .Yards => Style { narrow: 4, wide: 6, deep: 6, gap: 35 }
+        .Homes => home_style(land, at)
+        .Fields => Style { narrow: 2, wide: 4, deep: 4, gap: 0 }
+    }
+}
+
+/// Homes stand as they do in the nearest neighbourhood.
+priv fn home_style(land: Land, at: Point) -> Style {
+    let best: Style = Style { narrow: 2, wide: 3, deep: 3, gap: 20 }
+    let least: i32 = std.i32.MAX
+    for i in 0..land.hearts.len() {
+        let away: i32 = how_far(at.x - land.hearts[i].x, at.y - land.hearts[i].y)
+        if away < least {
+            best = land.styles[i]
+            least = away
+        }
+    }
+    best
+}
+
+/// Stories: up to 12 in the middle of town, and 1 to 3 for homes.
+priv fn choose_height(mut rng: u32, zone: Zone, kind: i32, far: i32) -> i32 {
+    if kind == KIND_CAFE { return random_between(mut rng, 1, 3) }
+    if kind == KIND_WORK {
+        return match zone {
+            .Centre => std.num.clamp(12 - far / 3 - random_between(mut rng, 0, 5), 3, 12)
+            .Ring => random_between(mut rng, 3, 7)
+            _ => random_between(mut rng, 1, 4)
+        }
+    }
+    match zone {
+        .Centre => random_between(mut rng, 2, 4)
+        .Ring => random_between(mut rng, 2, 4)
+        _ => random_between(mut rng, 1, 3)
+    }
+}
+
+/// Puts up a lot `w` wide and `d` deep at `t` along `side`, with its door in the middle of its front.
+priv fn put_on(mut land: Land, mut tiles: [u8], nodes: [Node], streets: [Street], side: Side, t: i32, w: i32, d: i32, kind: i32, height: i32) {
+    let first: i32 = if side.way > 0 { side.line + 1 } else { side.line - d }
+    let middle: i32 = t + w / 2
+    if side.level {
+        put(mut land, mut tiles, nodes, streets, Building { x: t, y: first, w, h: d, kind, height }, Point { x: middle, y: side.line })
+    } else {
+        put(mut land, mut tiles, nodes, streets, Building { x: first, y: t, w: d, h: w, kind, height }, Point { x: side.line, y: middle })
+    }
+}
+
+/// Adds `lot` with its door at tile `door`, and covers its ground.
+priv fn put(mut land: Land, mut tiles: [u8], nodes: [Node], streets: [Street], lot: Building, door: Point) {
+    let street: i32 = land.street_at[tile_at(door.x, door.y)]
+    let a: Node = nodes[streets[street.to_u64()].a.to_u64()]
+    let door_x: i32 = tile_middle(door.x)
+    let door_y: i32 = tile_middle(door.y)
+    land.lots.push(Building { street, along: door_x - a.x + door_y - a.y, door_x, door_y, ..lot })
+    for y in lot.y..lot.y + lot.h {
+        for x in lot.x..lot.x + lot.w { tiles[tile_at(x, y)] = if lot.kind == KIND_PARK { TILE_PARK } else { TILE_LOT } }
+    }
+}
+
+/// Turns the homes nearest each neighbourhood's heart into its shops and its cafe.
+priv fn open_shops(plan: Plan, mut land: Land) {
+    for h in 0..land.hearts.len() {
+        for kind in [KIND_SHOP, KIND_CAFE, KIND_SHOP] {
+            let best: u64 = land.lots.len()
+            let least: i32 = std.i32.MAX
+            for i in 0..land.lots.len() {
+                let lot: Building = land.lots[i]
+                if lot.kind != KIND_HOME { continue }
+                let away: i32 = how_far(lot.door_x / UNIT - land.hearts[h].x, lot.door_y / UNIT - land.hearts[h].y)
+                if away < least {
+                    best = i
+                    least = away
+                }
+            }
+            if best < land.lots.len() { land.lots[best].kind = kind }
+        }
+    }
+}
