@@ -1,0 +1,208 @@
+namespace tinycity
+
+fn set_bridges(mut t: Town, open: bool) {
+    for i in 0..t.streets.len() { if t.streets[i].bridge == 1 { set_open(mut t.streets, i, open) } }
+    build_routes(t.nodes, t.streets, mut t.next, mut t.dist)
+}
+
+fn set_streets(mut t: Town, open: bool) {
+    for i in 0..t.streets.len() { set_open(mut t.streets, i, open) }
+    build_routes(t.nodes, t.streets, mut t.next, mut t.dist)
+}
+
+fn is_cut_off(t: Town, i: u64) -> bool { base_of(t.people, i, t.streets, t.buildings, t.dist, t.nodes.len()) != t.people[i].home }
+
+fn kind_at(t: Town, p: Person) -> i32 { t.buildings[p.place.to_u64()].kind }
+
+/// Runs `t` minute by minute from tick `from` up to `to`, adds to `stood` for how many minutes on end each has stood in the road, and returns the longest.
+fn longest_stand(mut t: Town, from: i32, to: i32, mut stood: [i32]) -> i32 {
+    let longest: i32 = 0
+    let tick: i32 = from
+    while tick < to {
+        let _ = t.run(tick, tick + TICKS_PER_MINUTE)
+        tick += TICKS_PER_MINUTE
+        for i in 0..t.people.len() {
+            stood[i] = if is_stopped(t.people[i], t.streets, t.buildings, t.dist, t.nodes.len()) { stood[i] + 1 } else { 0 }
+            longest = std.num.max(longest, stood[i])
+        }
+    }
+    longest
+}
+
+test "with the bridges closed for three days nobody starves or stands in the road, and everyone is home the night after" (seed: u64) {
+    let t: Town = Town.new(seed.to_u32() + 40, 200)
+    // Another hour of the day for each seed.
+    let closed: i32 = seed.to_i32() * 3 * HOUR + HOUR / 2
+    let opened: i32 = closed + 3 * TICKS_PER_DAY
+    let _ = t.run(0, closed)
+    set_bridges(mut t, false)
+    let stood: Vec<i32> = Vec.filled(200, 0)
+    let cut: Vec<i32> = Vec.filled(200, 0)
+    let hungry: Vec<i32> = Vec.filled(200, 0)
+    let ate_out: i32 = 0
+    let bad: i32 = 0
+    let tick: i32 = closed
+    while tick < opened {
+        if longest_stand(mut t, tick, tick + HOUR / 2, mut stood) > 15 { bad += 1 }
+        tick += HOUR / 2
+        for i in 0..200 {
+            let p: view Person = t.people[i]
+            hungry[i] = if p.food < 100 { hungry[i] + 1 } else { 0 }
+            if hungry[i] > 4 { bad += 1 }
+            if !is_cut_off(t, i) { continue }
+            cut[i] += 1
+            // They sleep under a roof.
+            if asleep(p, tick) && kind_at(t, p) == KIND_PARK { bad += 1 }
+            if p.walking == 0 && p.doing == DO_EAT && kind_at(t, p) == KIND_CAFE { ate_out += 1 }
+        }
+        assert counts_agree(t)
+    }
+    assert bad == 0
+    let many: i32 = 0
+    for hours in cut { if hours > 0 { many += 1 } }
+    // Who was at home all along is not cut off.
+    if closed > 8 * HOUR && closed < 17 * HOUR { assert many > 15 && ate_out > many }
+    set_bridges(mut t, true)
+    let night: i32 = (opened / TICKS_PER_DAY + 1) * TICKS_PER_DAY + 3 * HOUR
+    let _ = t.run(opened, night)
+    for p in t.people { assert p.place == p.home && p.walking == 0 || p.place == p.work }
+}
+
+test "who can't go home stays in one place, and sets out soon after the way opens, by day and by night" {
+    for (opened, soon) in [(2 * TICKS_PER_DAY + 19 * HOUR, LONGEST_REST + 1), (3 * TICKS_PER_DAY + HOUR, LIGHT_SLEEP + HOUR / 4)] {
+        let t: Town = Town.new(41, 600)
+        let _ = t.run(0, 15 * HOUR)
+        set_bridges(mut t, false)
+        let beds: Vec<i32> = Vec.filled(600, -1)
+        let nights: i32 = 0
+        let tick: i32 = 15 * HOUR
+        while tick < opened {
+            let _ = t.run(tick, tick + HOUR)
+            tick += HOUR
+            for i in 0..600 {
+                let p: view Person = t.people[i]
+                if !is_cut_off(t, i) || !asleep(p, tick) { continue }
+                assert beds[i] < 0 || beds[i] == p.place
+                beds[i] = p.place
+                nights += 1
+            }
+        }
+        assert nights > 300
+        // Children sleep on until the morning.
+        let waiting: Vec<u64> = []
+        for i in 0..600 { if is_cut_off(t, i) && t.people[i].doing == DO_REST && t.people[i].walking == 0 && !is_child(t.people[i]) { waiting.push(i) } }
+        assert waiting.len() > 10
+        set_bridges(mut t, true)
+        let _ = t.run(opened, opened + soon)
+        for i in waiting { assert t.people[i].place == t.people[i].home }
+    }
+}
+
+test "who has neither friend nor work on their side finds one open building near home, wherever they are" {
+    let t: Town = Town.new(44, 40)
+    set_bridges(mut t, false)
+    let n: u64 = t.nodes.len()
+    for i in 0..40 {
+        t.people[i].friend = -1
+        t.people[i].work = -1
+        t.people[i].walking = 0
+        let home: Building = t.buildings[t.people[i].home.to_u64()]
+        let shelter: i32 = -1
+        let nearer: i32 = 0
+        for b in 0..t.buildings.len() {
+            if is_way(home, t.buildings[b], t.streets, t.dist, n) { continue }
+            t.people[i].place = b.to_i32()
+            let base: i32 = base_of(t.people, i, t.streets, t.buildings, t.dist, n)
+            assert shelter < 0 || base == shelter
+            shelter = base
+            if between_doors(home, t.buildings[b]) < between_doors(home, t.buildings[base.to_u64()]) { nearer += 1 }
+        }
+        let kind: i32 = t.buildings[shelter.to_u64()].kind
+        assert kind != KIND_HOME && kind != KIND_PARK
+        // Most of the buildings on that side are farther from home.
+        assert nearer * 3 < t.buildings.len().to_i32()
+    }
+}
+
+test "both sides live on: nobody goes to work across a closed river, and shops, cafes and parks on this side do for those on the other" {
+    let t: Town = Town.new(43, 1000)
+    let night: i32 = TICKS_PER_DAY + 4 * HOUR
+    let _ = t.run(0, night)
+    set_bridges(mut t, false)
+    // Who has work or school across the river, and who a shop, a cafe or a park.
+    let kept: Vec<bool> = []
+    for p in t.people { kept.push(p.work >= 0 && p.place == p.home && !is_way(t.buildings[p.home.to_u64()], t.buildings[p.work.to_u64()], t.streets, t.dist, t.nodes.len())) }
+    // Every cupboard is empty, so that everybody has to find a shop.
+    for p in mut t.people { p.supplies = 50 }
+    let idle: Vec<i32> = Vec.filled(1000, 0)
+    let others: [i32; 3] = [0, 0, 0]
+    let tick: i32 = night
+    while tick < night + TICKS_PER_DAY {
+        let _ = t.run(tick, tick + HOUR / 4)
+        tick += HOUR / 4
+        for i in 0..1000 {
+            let p: view Person = t.people[i]
+            if kept[i] {
+                assert p.doing != DO_WORK && p.doing != DO_LEARN
+                idle[i] = idle[i] | 1 << p.doing
+            }
+            if p.walking == 1 { continue }
+            if p.doing == DO_SHOP && p.place != p.shop { others[0] += 1 }
+            if p.doing == DO_EAT && p.place != p.cafe && kind_at(t, p) == KIND_CAFE { others[1] += 1 }
+            if p.doing == DO_PLAY && p.place != p.park && kind_at(t, p) == KIND_PARK { others[2] += 1 }
+        }
+    }
+    let many: i32 = 0
+    for i in 0..1000 {
+        if !kept[i] { continue }
+        many += 1
+        // They rested, ate, and had some fun.
+        assert idle[i] & 1 << DO_EAT != 0
+        assert idle[i] & (1 << DO_PLAY | 1 << DO_VISIT | 1 << DO_SHOP | 1 << DO_REST) != 0
+    }
+    assert many > 50
+    for seen in others { assert seen > 0 }
+}
+
+test "with every street closed people turn round to the nearest doors, and life goes on when the streets open" {
+    let t: Town = Town.new(5, 300)
+    let _ = t.run(0, 470 * TICKS_PER_MINUTE)
+    let out: u64 = 0
+    for p in t.people { if p.walking == 1 && p.place != p.home { out += 1 } }
+    assert out > 20
+    set_streets(mut t, false)
+    let stood: Vec<i32> = Vec.filled(300, 0)
+    // At first they stand and wait, but not for long.
+    let first: i32 = longest_stand(mut t, 470 * TICKS_PER_MINUTE, 473 * TICKS_PER_MINUTE, mut stood)
+    assert first >= 2
+    assert longest_stand(mut t, 473 * TICKS_PER_MINUTE, 660 * TICKS_PER_MINUTE, mut stood) <= 15
+    let sheltered: u64 = 0
+    for i in 0..300 { if is_cut_off(t, i) && t.people[i].walking == 0 { sheltered += 1 } }
+    assert sheltered > 20
+    assert counts_agree(t)
+    set_streets(mut t, true)
+    let _ = t.run(660 * TICKS_PER_MINUTE, TICKS_PER_DAY + 180 * TICKS_PER_MINUTE)
+    assert counts_agree(t)
+    for p in t.people { assert p.place == p.home && p.walking == 0 || p.place == p.work }
+}
+
+test "who is shut in on a road without a single door goes round the barrier and home" {
+    let t: Town = drawn(["...#......", "...#......", "...#......", "...#......", "##########"])
+    let home: i32 = move_in(mut t, 8, 3, 8, 4)
+    let (lane, _) = street_at(t.nodes, t.streets, 3, 1) ?? (-1, 0)
+    // A dead end off a closed lane: its only way out is through the lane.
+    set_open(mut t.streets, lane.to_u64(), false)
+    let stub: u64 = lay(mut t, 3, 2, 8, 2).number.to_u64()
+    let far: Street = t.streets[stub]
+    t.buildings[home.to_u64()].inside = 0
+    t.streets[stub].load = 1
+    t.people[0].walking = 1
+    t.people[0].street = stub.to_i32()
+    t.people[0].along = far.length
+    t.people[0].ahead = far.a
+    let stood: Vec<i32> = [0]
+    assert longest_stand(mut t, 0, 5 * TICKS_PER_MINUTE, mut stood) > 0
+    assert longest_stand(mut t, 5 * TICKS_PER_MINUTE, HOUR, mut stood) <= 15
+    assert t.people[0].walking == 0 && t.people[0].place == home
+    assert fault(t) == ""
+}

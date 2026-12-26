@@ -1,8 +1,8 @@
 /// How needs fall with time and rise with what people do.
 namespace tinycity
 
-/// Nobody awake settles down at home for longer than this without thinking again.
-/// So someone resting at home for longer is asleep, and the last half hour of a night is waking up.
+/// Nobody awake settles down for longer than this without thinking again.
+/// So someone resting for longer is asleep, and the last half hour of a night is waking up.
 pub const LONGEST_REST: i32 = 30 * TICKS_PER_MINUTE
 
 /// What supplies one person's meal at home takes from the cupboard with each change of needs.
@@ -17,16 +17,14 @@ priv struct Change {
     supplies: i32 = 0
 }
 
-/// True when `p` is asleep at home.
-pub fn asleep(p: Person, tick: i32) -> bool {
-    p.walking == 0 && p.doing == DO_REST && p.place == p.home && p.until - tick > LONGEST_REST
-}
+/// True when `p` is asleep: at home, or where they stay while they can't go home.
+pub fn asleep(p: Person, tick: i32) -> bool { p.walking == 0 && p.doing == DO_REST && p.until - tick > LONGEST_REST }
 
 /// What the last few minutes did to `p`.
 priv fn change_for(p: Person, tick: i32) -> Change {
     if p.walking == 1 { return Change { food: -5, energy: -6, joy: -1 } }
-    if asleep(p, tick) { return Change { food: -2, energy: 11, joy: 0 } }
     let home: bool = p.place == p.home
+    if asleep(p, tick) { return if home { Change { food: -2, energy: 11, joy: 0 } } else { Change { food: -2, energy: 8, joy: -1 } } }
     if p.doing == DO_WORK { return Change { food: -5, energy: -5, joy: -3 } }
     if p.doing == DO_LEARN { return Change { food: -5, energy: -5, joy: -2 } }
     if p.doing == DO_SHOP { return Change { food: -4, energy: -5, joy: -1, supplies: 220 } }
@@ -37,8 +35,8 @@ priv fn change_for(p: Person, tick: i32) -> Change {
     }
     if p.doing == DO_PLAY { return if home { Change { food: -4, energy: -4, joy: 6 } } else { Change { food: -5, energy: -6, joy: 11 } } }
     if p.doing == DO_VISIT { return Change { food: -4, energy: -3, joy: 9 } }
-    // Resting comforts the glum and bores the cheerful. When the way home is cut it is a nap in a chair.
-    Change { food: -4, energy: if home { 1 } else { 5 }, joy: if p.joy < 500 { 3 } else { -8 } }
+    // Resting comforts the glum and bores the cheerful. Away from home it is a nap in a chair.
+    Change { food: -4, energy: if home { 1 } else { 2 }, joy: if p.joy < 500 { 3 } else { -8 } }
 }
 
 priv fn changed(need: i32, by: i32) -> i32 { std.num.clamp(need + by, 0, 1000) }

@@ -1,0 +1,139 @@
+/// What people do when closed streets cut their way home: they turn round, stay with a friend or in a building
+/// that is open, live from there, and look every so often whether they can go home.
+namespace tinycity
+
+/// Where somebody stays the night when they can't stay with a friend or where they work: an inviting place, not far
+/// from home as the crow flies. These are what each kind of place has against it, in tiles.
+priv const HALL: i32 = 0
+priv const COUNTER: i32 = 10
+priv const OFFICE: i32 = 20
+priv const STRANGERS: i32 = 300
+priv const OUTDOORS: i32 = 600
+
+/// Where `p` is now, as a door on a street that ways can start from.
+priv fn spot_of(p: Person, buildings: [Building]) -> Building {
+    if p.walking == 1 { Building { street: p.street, along: p.along, door_x: p.x, door_y: p.y } } else { buildings[p.place.to_u64()] }
+}
+
+priv fn is_way(from: Building, to: Building, streets: [Street], dist: [u16], nodes: u64) -> bool { way_length(from, to, streets, dist, nodes) < UNREACHABLE }
+
+/// Where person `i` goes back to at the end of the day: home, or while there is no way there, to a friend, to where they
+/// work or learn, or to somewhere open. It is the same wherever on their side they are, so they stay in one place.
+priv fn base_of(people: [Person], i: u64, streets: [Street], buildings: [Building], dist: [u16], nodes: u64) -> i32 {
+    let p: view Person = people[i]
+    let here: Building = spot_of(p, buildings)
+    if is_way(here, buildings[p.home.to_u64()], streets, dist, nodes) { return p.home }
+    if p.friend >= 0 {
+        let friend: view Person = people[p.friend.to_u64()]
+        let door: Building = buildings[friend.home.to_u64()]
+        // Not when the friend can't get there either.
+        if is_way(here, door, streets, dist, nodes) && is_way(spot_of(friend, buildings), door, streets, dist, nodes) { return friend.home }
+    }
+    if p.work >= 0 && is_way(here, buildings[p.work.to_u64()], streets, dist, nodes) { return p.work }
+    some_shelter(p, i, here, streets, buildings, dist, nodes)
+}
+
+/// The best place to stay for person `i`, who is at `here`: an open one near home, or else whatever there is a way to.
+priv fn some_shelter(p: Person, i: u64, here: Building, streets: [Street], buildings: [Building], dist: [u16], nodes: u64) -> i32 {
+    let home: Building = buildings[p.home.to_u64()]
+    let best: i32 = p.home
+    let least: i32 = std.i32.MAX
+    for n in 0..buildings.len() {
+        let b: Building = buildings[n]
+        if b.kind == KIND_GONE { continue }
+        let against: i32 = if b.kind == KIND_SCHOOL { HALL } else if b.kind == KIND_SHOP || b.kind == KIND_CAFE { COUNTER } else if b.kind == KIND_WORK { OFFICE } else if b.kind == KIND_HOME { STRANGERS } else { OUTDOORS }
+        // Not everybody turns up at the same door.
+        let taste: i32 = ((i * 7 + n * 13) % 16).to_i32()
+        let cost: i32 = between_doors(home, b) / UNIT + against + taste
+        if cost < least && is_way(here, b, streets, dist, nodes) {
+            least = cost
+            best = n.to_i32()
+        }
+    }
+    best
+}
+
+/// Where `p`, who is inside a building, goes instead of to `own` place: there when they can, or else to the nearest of
+/// its kind that they can get to. -1 when there is none.
+priv fn open_place(p: Person, own: i32, streets: [Street], buildings: [Building], dist: [u16], nodes: u64) -> i32 {
+    let here: Building = buildings[p.place.to_u64()]
+    if own < 0 || is_way(here, buildings[own.to_u64()], streets, dist, nodes) { return own }
+    let kind: i32 = buildings[own.to_u64()].kind
+    let best: i32 = -1
+    let least: i32 = UNREACHABLE
+    for n in 0..buildings.len() {
+        if buildings[n].kind != kind { continue }
+        let far: i32 = way_length(here, buildings[n], streets, dist, nodes)
+        if far < least {
+            least = far
+            best = n.to_i32()
+        }
+    }
+    best
+}
+
+/// Whether person `i`, who is inside a building, is only there because they couldn't go home, or because their home, or
+/// what they came for, is somewhere else now. They have no reason to stay when the way home is open.
+priv fn is_astray(people: [Person], i: u64) -> bool {
+    let p: view Person = people[i]
+    if p.place == p.home { return false }
+    let visiting: bool = p.friend >= 0 && people[p.friend.to_u64()].home == p.place
+    p.doing == DO_REST || visiting && p.doing != DO_VISIT || !visiting && p.place != p.work && p.place != p.shop && p.place != p.cafe && p.place != p.park
+}
+
+/// Person `i` stands at a crossing with no way on. They look round for a few minutes, in case it opens. Then they turn round.
+priv fn wait(mut people: [Person], i: u64, nodes: [Node], mut streets: [Street], buildings: [Building], dist: [u16], tick: i32) {
+    if tick < people[i].until {
+        let patience: i32 = (3 + (people[i].age * 37 + people[i].speed * 11) % 8) * TICKS_PER_MINUTE
+        people[i].until = std.num.min(people[i].until, tick + patience)
+        return
+    }
+    let here: Building = spot_of(people[i], buildings)
+    let to: i32 = people[i].place
+    // In a closed street the way on may be back by the other end. Otherwise it's home, or where they can stay.
+    if !is_way(here, buildings[to.to_u64()], streets, dist, nodes.len()) {
+        to = base_of(people, i, streets, buildings, dist, nodes.len())
+        people[i].doing = DO_REST
+    }
+    if is_way(here, buildings[to.to_u64()], streets, dist, nodes.len()) {
+        people[i].until = tick + PATIENCE
+        turn_to(mut people[i], to, nodes, streets, buildings, dist)
+        return
+    }
+    // They are shut in where there isn't a single door. Then they go round the barrier, and over a closed bridge if they must.
+    people[i].place = to
+    let node: i32 = people[i].ahead
+    let out: i32 = way_out(node, false, nodes, streets, buildings)
+    if out < 0 { out = way_out(node, true, nodes, streets, buildings) }
+    if out < 0 { return }
+    turn_into(mut people[i], out, node, mut streets)
+    people[i].ahead = other_end(streets[out.to_u64()], node)
+}
+
+/// The street to leave crossing `from` by for the nearest one with a door on it, open or closed, or -1. Over closed bridges only when `climb`.
+priv fn way_out(from: i32, climb: bool, nodes: [Node], streets: [Street], buildings: [Building]) -> i32 {
+    let doors: Vec<bool> = Vec.filled(nodes.len(), false)
+    for b in buildings {
+        if b.kind == KIND_GONE { continue }
+        doors[streets[b.street.to_u64()].a.to_u64()] = true
+        doors[streets[b.street.to_u64()].b.to_u64()] = true
+    }
+    // The crossings found so far, nearest first, and the street by which the way to each begins.
+    let found: Vec<i32> = [from]
+    let by: Vec<i32> = Vec.filled(nodes.len(), -1)
+    let at: u64 = 0
+    while at < found.len() {
+        let node: i32 = found[at]
+        at += 1
+        if doors[node.to_u64()] { return by[node.to_u64()] }
+        for link in nodes[node.to_u64()].links {
+            if link < 0 { continue }
+            let street: Street = streets[link.to_u64()]
+            let to: i32 = other_end(street, node)
+            if to == from || by[to.to_u64()] >= 0 || street.bridge == 1 && street.open == 0 && !climb { continue }
+            by[to.to_u64()] = if node == from { link } else { by[node.to_u64()] }
+            found.push(to)
+        }
+    }
+    -1
+}

@@ -1,21 +1,26 @@
 /// Changes to what stands along the streets: where something fits, putting it up and clearing it away.
 namespace tinycity
 
-/// How large a lot of a kind is at best, and at least: along the street, then away from it.
+/// How large a lot of a kind is at best, and at least: along the street, then away from it. A building on it has `low`
+/// stories, or up to `more` above that. These are the sizes `generate` builds most, outside the centre.
 @derive(Copy)
 priv struct Fit {
     wide: i32
     deep: i32
     least: i32
-    height: i32
+    low: i32
+    more: i32
 }
 
 priv fn fit_of(kind: i32) -> Fit {
-    if kind == KIND_WORK { return Fit { wide: 4, deep: 4, least: 3, height: 5 } }
-    if kind == KIND_PARK { return Fit { wide: 6, deep: 5, least: 3, height: 0 } }
-    if kind == KIND_SCHOOL { return Fit { wide: 6, deep: 5, least: 4, height: 2 } }
-    Fit { wide: 3, deep: 3, least: 2, height: if kind == KIND_HOME { 2 } else { 1 } }
+    if kind == KIND_WORK { return Fit { wide: 4, deep: 4, least: 3, low: 2, more: 2 } }
+    if kind == KIND_PARK { return Fit { wide: 7, deep: 6, least: 3, low: 0, more: 0 } }
+    if kind == KIND_SCHOOL { return Fit { wide: 7, deep: 5, least: 4, low: 2, more: 1 } }
+    Fit { wide: 3, deep: 3, least: 2, low: 1, more: 1 }
 }
+
+/// Neighbours differ in height, but a lot always gets the same one, so that what is shown before is what is built.
+priv fn stories(fit: Fit, x: i32, y: i32) -> i32 { fit.low + (x * 7 + y * 13) % (fit.more + 1) }
 
 /// The street that tile `x`, `y` belongs to and how far up it, when a door can open onto it there.
 priv fn street_at(nodes: [Node], streets: [Street], x: i32, y: i32) -> Option<(i32, i32)> {
@@ -62,7 +67,7 @@ pub fn find_lot(tiles: [u8], nodes: [Node], streets: [Street], x: i32, y: i32, k
                     if dx < 0 || dy < 0 || dx >= MAP_W || dy >= MAP_H || tiles[tile_at(dx, dy)] != TILE_STREET { continue }
                     let .Some((street, up)) = street_at(nodes, streets, dx, dy) else { continue }
                     nearest = off
-                    best = Building { x: left, y: top, w, h, kind, height: fit.height, street, along: up, door_x: tile_middle(dx), door_y: tile_middle(dy) }
+                    best = Building { x: left, y: top, w, h, kind, height: stories(fit, left, top), street, along: up, door_x: tile_middle(dx), door_y: tile_middle(dy) }
                 }
             }
         }
