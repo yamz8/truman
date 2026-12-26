@@ -88,8 +88,11 @@ export class Painter {
     const seed = seedOf(city.code), town = this.town = layOut(city, seed, words, this.lettered)
     this.#moving = []
     this.#puffs = []
+    this.crowded = Math.max(4, city.count / city.buildingCount)
     this.#ground([0, 0, FIELD.w, FIELD.h])
-    this.#pack()
+    // This packs the town as well. Nothing has changed, but the first time takes twice as long as the next,
+    // and here nobody waits for it with a finger on the button.
+    this.changed(-1, true)
     for (const name of ["way", "plan", "dust"]) this.#layer(name, new Float32Array(0), 2)
     const { gl } = this, { count, people: p } = city
     this.#from = new Int32Array(count * 2)
@@ -101,7 +104,6 @@ export class Painter {
     this.packed = new ArrayBuffer(count * 12)
     this.floats = new Float32Array(this.packed)
     this.words32 = new Uint32Array(this.packed)
-    this.crowded = Math.max(4, count / city.buildingCount)
     for (let i = 0, k = 0; i < count; i++, k += P.size) {
       const look = lookOf(seed, i, p[k + P.age]), place = p[k + P.place]
       // Most keep to the pavement on their right, and a crowd fills the road as well.
@@ -112,7 +114,6 @@ export class Painter {
       this.#aside[i * 2] = town.entries[place * 2] + this.#apart(i)
       this.#aside[i * 2 + 1] = town.entries[place * 2 + 1] + this.#apart(i)
     }
-    this.#count()
     this.lit = new Uint8Array(MAX_BUILDINGS)
     this.litAt = this.drawnAt = -Infinity
     gl.bindVertexArray(this.crowd)

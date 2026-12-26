@@ -156,7 +156,7 @@ summary { cursor: pointer; white-space: nowrap; font-variant-numeric: tabular-nu
   #whole::after { content: "Fit"; font-size: 15px; }
   #more, #change { display: block; }
   #meet, #change { flex: auto; }
-  #tools { display: none; position: fixed; left: 8px; right: 8px; bottom: var(--bar, 130px); padding: 9px 10px 10px; }
+  #tools { display: none; position: fixed; left: 8px; right: 8px; bottom: var(--below, 130px); padding: 9px 10px 10px; }
   #tools.open { display: block; }
   #tools h2 { display: none; }
   #kit { grid-template-columns: repeat(30, 1fr); margin: 7px 0 0; }
@@ -183,6 +183,16 @@ summary { cursor: pointer; white-space: nowrap; font-variant-numeric: tabular-nu
   .plate h2 { font-size: 19px; }
   #note { bottom: calc(var(--dock, 130px) + 8px); width: max-content; max-width: calc(100% - 16px); white-space: normal; text-align: center; }
   #hint { display: none; }
+}
+/* A phone on its side: the clock and the tools both fit above the buttons, and the rest scrolls. */
+@media (min-width: 701px) and (max-height: 480px) {
+  header { display: grid; grid-template-columns: auto auto; gap: 0 12px; align-items: center; padding: 8px 12px; }
+  #time { font-size: 26px; }
+  #sky { margin: 0; }
+  #tools { padding-top: 9px; }
+  #tools h2 { display: none; }
+  #kit { margin-top: 0; }
+  #kit #undo { position: static; }
 }
 /* No keys to show where there is no keyboard. */
 @media (hover: none) and (pointer: coarse) { #kit kbd { display: none; } }

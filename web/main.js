@@ -148,7 +148,7 @@ function town(out) {
 function layout(jump) {
   const width = innerWidth, height = innerHeight, topOf = id => $(id).getBoundingClientRect().top, style = document.documentElement.style
   let dock = topOf("controls")
-  style.setProperty("--bar", `${Math.round(height - dock + 8)}px`)
+  style.setProperty("--below", `${Math.round(height - dock + 8)}px`)
   if (narrow() && $("tools").classList.contains("open")) dock = topOf("tools")
   style.setProperty("--dock", `${Math.round(height - dock + 8)}px`)
   const free = { left: 0, top: narrow() ? document.querySelector("header").getBoundingClientRect().bottom : 0, right: width, bottom: dock }
@@ -375,6 +375,8 @@ function listen() {
   map.addEventListener("pointercancel", lift)
   map.addEventListener("pointerleave", () => { unhover(); if (tools.at?.by === "mouse" && !tools.start) tools.rest() })
   map.addEventListener("contextmenu", e => e.preventDefault())
+  // A finger that lets go while it moves would start a fling, and the next tap, on a button too, would only stop that.
+  map.addEventListener("touchmove", e => e.preventDefault(), { passive: false })
   map.addEventListener("wheel", e => {
     e.preventDefault()
     // A pinch on a touchpad arrives as a wheel with Control held, in much smaller steps.
@@ -464,7 +466,7 @@ try {
   undo.id = "undo"
   $("kit").children[3].after(undo)
   $("sky").style.background = daySky()
-  $("out").open = innerWidth > 1000
+  $("out").open = innerWidth > 1000 && innerHeight > 700
   $("legend").append(...DOING.map(({ color, night, name }) => {
     const row = document.createElement("li"), dot = document.createElement("i")
     dot.className = "dot"
