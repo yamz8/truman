@@ -9,12 +9,13 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<canvas id="map" tabindex="0" role="application" aria-label="Map of the town. Arrow keys move it, plus and minus zoom, 0 shows the whole town."></canvas>
+<canvas id="map" tabindex="0" role="application" aria-label="Map of the town. Arrow keys move it, plus and minus zoom, 0 shows the whole town. With a tool in hand, Enter uses it in the middle of the map."></canvas>
 <div id="marks">
   <button type="button" id="mark-home" class="mark" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.5 12 5l8 6.5V20h-5.5v-5h-5v5H4z"/></svg><span></span></button>
   <button type="button" id="mark-goal" class="mark" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h2v1h10l-2.5 4L18 12H8v9H6z"/></svg><span></span></button>
   <div id="mark-person" hidden></div>
 </div>
+<div id="side">
 <header>
   <h1 class="sr">Tiny City</h1>
   <p id="day"></p>
@@ -25,6 +26,12 @@
     <ul id="legend"></ul>
   </details>
 </header>
+<section id="tools" aria-labelledby="tools-name">
+  <h2 id="tools-name">Change the town</h2>
+  <div id="kit"></div>
+  <dl id="pulse" aria-label="How the town is doing"></dl>
+</section>
+</div>
 <section id="panel" aria-labelledby="panel-name" hidden></section>
 <form id="controls">
   <div class="set" role="group" aria-label="Speed">
@@ -39,6 +46,7 @@
     <button type="button" id="whole" title="Show the whole town (0, or double click the map)">Whole town</button>
   </div>
   <button type="button" id="meet" title="Meet somebody who is out (M)">Meet someone</button>
+  <button type="button" id="change" aria-expanded="false" aria-controls="tools">Change town</button>
   <button type="button" id="more" aria-expanded="false" aria-controls="town">City</button>
   <div id="town">
     <label>People <select id="people"><option value="1000">1,000</option><option value="5000">5,000</option><option value="10000">10,000</option><option value="50000">50,000</option></select></label>
@@ -51,6 +59,11 @@
   </div>
 </form>
 <p id="hint" aria-hidden="true" hidden></p>
+<div id="plan" hidden>
+  <p id="plan-text" role="status"></p>
+  <button type="button" id="plan-do" hidden></button>
+  <button type="button" id="plan-shut" aria-label="Put the tool away" title="Put the tool away (Escape)">×</button>
+</div>
 <p id="note" role="status"></p>
 <output id="stats" hidden></output>
 <script type="module" src="main.js"></script>

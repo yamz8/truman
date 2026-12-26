@@ -180,7 +180,7 @@ void main() {
   } else if (fill == 11) {
     // What a tool is about to do: a bright rim, and its colour laid thinly over what is there.
     float rim = 1. - edge(inside - max(.055, lens.w * 2.2));
-    alpha *= mix(.42, 1., rim);
+    alpha *= mix(one == two ? 1. : .5, 1., rim);
     color = vec4(mix(two, c, rim) * alpha, alpha);
     return;
   } else if (fill == 12) {

@@ -7,7 +7,7 @@ import { wayAhead } from "./ways.js"
 const LISTED = 40
 const NEEDS = [["food", "Food"], ["energy", "Energy"], ["joy", "Joy"], ["supplies", "Supplies"]]
 const KIND_COLOR = { [KIND.home]: "#c7523f", [KIND.work]: "#5d74a8", [KIND.park]: "#3d8a4e", [KIND.shop]: "#b87908", [KIND.cafe]: "#c94a6c", [KIND.school]: "#7a5ab8" }
-const KIND_ICON = {
+export const KIND_ICON = {
   [KIND.home]: "M4 11.5 12 5l8 6.5V20h-5.5v-5h-5v5H4z", [KIND.work]: "M5 21V4h9v4h5v13h-5v-3h-3v3zM8 7v2h2V7zm0 4v2h2v-2zm6 0v2h2v-2zm-6 4v2h2v-2z",
   [KIND.park]: "M12 2a6 6 0 0 1 5.5 8.5A5 5 0 0 1 14 18h-1v4h-2v-4h-1a5 5 0 0 1-3.5-7.5A6 6 0 0 1 12 2z", [KIND.shop]: "M4 4h16l1 6a3 3 0 0 1-2 2.8V20H5v-7.2A3 3 0 0 1 3 10zm3 10v4h6v-4z",
   [KIND.cafe]: "M4 8h13v2h1a3.5 3.5 0 0 1 0 7h-1.5A5 5 0 0 1 12 20H9a5 5 0 0 1-5-5zm13 4v3h1a1.5 1.5 0 0 0 0-3zM8 3h2v3H8zm4 0h2v3h-2z", [KIND.school]: "M12 4 1 9l11 5 8-3.6V16h2V9zM5 13.5V17c2 3 12 3 14 0v-3.5l-7 3.2z",

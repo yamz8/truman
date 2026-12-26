@@ -14,6 +14,8 @@ export class Ways {
   long = []
   main = []
   #spans = []
+  // The piece that each was cut from, if any.
+  #cut = []
   constructor(city) {
     this.city = city
     this.grow()
@@ -24,6 +26,8 @@ export class Ways {
     return [...end(S.a), ...end(S.b)]
   }
   level(s) { const [, y0, , y1] = this.span(s); return y0 === y1 }
+  // Piece `s` and all that were cut from it since.
+  pieces(s) { return this.of.map((_, piece) => piece).filter(piece => { while (piece !== s && piece !== undefined) piece = this.#cut[piece]; return piece === s }) }
   // Takes in the pieces that are new, and those that were cut.
   grow() {
     const { streets, nodes, streetCount } = this.city, { of, from, long } = this, old = this.#spans, known = [...from], spans = Array.from({ length: streetCount }, (_, s) => this.span(s))
@@ -32,6 +36,7 @@ export class Ways {
     for (let s = 0; s < streetCount; s++) {
       const whole = s < old.length ? s : old.findIndex(span => within(spans[s], span))
       if (whole < 0) continue
+      if (whole !== s) this.#cut[s] = whole
       of[s] = of[whole]
       from[s] = known[whole] + Math.max(0, tiles([...old[whole].slice(0, 2), ...spans[s].slice(0, 2)]))
     }
