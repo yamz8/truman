@@ -98,6 +98,32 @@ test "who can't go home stays in one place, and sets out soon after the way open
     }
 }
 
+test "who has neither friend nor work on their side finds one open building near home, wherever they are" {
+    let t: Town = Town.new(44, 40)
+    set_bridges(mut t, false)
+    let n: u64 = t.nodes.len()
+    for i in 0..40 {
+        t.people[i].friend = -1
+        t.people[i].work = -1
+        t.people[i].walking = 0
+        let home: Building = t.buildings[t.people[i].home.to_u64()]
+        let shelter: i32 = -1
+        let nearer: i32 = 0
+        for b in 0..t.buildings.len() {
+            if is_way(home, t.buildings[b], t.streets, t.dist, n) { continue }
+            t.people[i].place = b.to_i32()
+            let base: i32 = base_of(t.people, i, t.streets, t.buildings, t.dist, n)
+            assert shelter < 0 || base == shelter
+            shelter = base
+            if between_doors(home, t.buildings[b]) < between_doors(home, t.buildings[base.to_u64()]) { nearer += 1 }
+        }
+        let kind: i32 = t.buildings[shelter.to_u64()].kind
+        assert kind != KIND_HOME && kind != KIND_PARK
+        // Most of the buildings on that side are farther from home.
+        assert nearer * 3 < t.buildings.len().to_i32()
+    }
+}
+
 test "both sides live on: nobody goes to work across a closed river, and shops, cafes and parks on this side do for those on the other" {
     let t: Town = Town.new(43, 1000)
     let night: i32 = TICKS_PER_DAY + 4 * HOUR

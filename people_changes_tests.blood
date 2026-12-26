@@ -89,13 +89,17 @@ test "a new home fills from the fullest, more when it's larger, and nobody is th
     assert live_in(t, full) < had
     assert bonds(t) == bonded
     assert is_sound(t)
+    let turned: i32 = 0
     for i in 0..were.len() {
         let p: view Person = t.people[i]
         let was: view Person = were[i]
         assert p.x == was.x && p.y == was.y && p.walking == was.walking && p.doing == was.doing
         // Only those on the way home turn: to the new one.
-        assert p.place == was.place || p.walking == 1 && was.place == was.home && p.place == new
+        let turns: bool = p.home == new && p.walking == 1 && was.place == was.home
+        assert p.place == if turns { new } else { was.place }
+        if turns { turned += 1 }
     }
+    assert turned > 0
     let night: i32 = 2 * TICKS_PER_DAY + 3 * HOUR
     let _ = t.run(evening, night)
     assert t.buildings[new.to_u64()].inside > 0
