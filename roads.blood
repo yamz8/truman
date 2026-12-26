@@ -1,13 +1,183 @@
 /// Changes to the streets: closing and opening them, and new roads and bridges.
 namespace tinycity
 
+/// A road to be, from tile `from` to tile `to` of row `line` when `level`, or of column `line` when not.
+@derive(Copy)
+priv struct Road {
+    level: bool
+    line: i32
+    from: i32
+    to: i32
+}
+
 /// Closes or opens street `which`. The routes have to be built again after it.
 pub fn set_open(mut streets: [Street], which: u64, open: bool) { streets[which].open = if open { 1 } else { 0 } }
 
-/// Whether a road can run from tile `x0`, `y0` to tile `x1`, `y1`: `POSSIBLE`, or why not.
-pub fn plan_road(tiles: [u8], nodes: [Node], streets: [Street], x0: i32, y0: i32, x1: i32, y1: i32) -> i32 { NOT_A_ROAD }
+priv fn road_between(x0: i32, y0: i32, x1: i32, y1: i32) -> Road {
+    let level: bool = y0 == y1
+    let (a, b) = if level { (x0, x1) } else { (y0, y1) }
+    Road { level, line: if level { y0 } else { x0 }, from: std.num.min(a, b), to: std.num.max(a, b) }
+}
 
-/// Builds that road, with a bridge wherever it crosses water. The arrays are whole, and `counts` says how much of each is used.
+priv fn point_on(road: Road, t: i32) -> Point { if road.level { Point { x: t, y: road.line } } else { Point { x: road.line, y: t } } }
+
+/// Whether tile `t` of `road` is dry and next to water that it crosses, so that a bridge starts or ends there.
+priv fn is_bank(tiles: [u8], road: Road, t: i32) -> bool {
+    let before: bool = t > road.from && wet(tiles[tile_on(road.level, road.line, t - 1)])
+    let after: bool = t < road.to && wet(tiles[tile_on(road.level, road.line, t + 1)])
+    (before || after) && !wet(tiles[tile_on(road.level, road.line, t)])
+}
+
+/// The node on a tile, or -1.
+priv fn node_on(nodes: [Node], tile: Point) -> i32 {
+    for i in 0..nodes.len() { if nodes[i].x == tile_middle(tile.x) && nodes[i].y == tile_middle(tile.y) { return i.to_i32() } }
+    -1
+}
+
+/// Whether a road can run from tile `x0`, `y0` to tile `x1`, `y1`: `POSSIBLE`, or why not. It joins two streets,
+/// or leads from one to a dead end on open grass.
+pub fn plan_road(tiles: [u8], nodes: [Node], streets: [Street], x0: i32, y0: i32, x1: i32, y1: i32) -> i32 {
+    if !on_map(x0, y0) || !on_map(x1, y1) { return OFF_MAP }
+    if (x0 == x1) == (y0 == y1) { return NOT_A_ROAD }
+    let road: Road = road_between(x0, y0, x1, y1)
+    let start: u8 = tiles[tile_on(road.level, road.line, road.from)]
+    let end: u8 = tiles[tile_on(road.level, road.line, road.to)]
+    if start != TILE_STREET && end != TILE_STREET || wet(start) || wet(end) { return NOT_A_ROAD }
+    // Street tiles side by side are always joined already.
+    if start == end && road.to - road.from == 1 { return TAKEN }
+    let new_nodes: u64 = 0
+    let new_streets: u64 = 1
+    for t in road.from..road.to + 1 {
+        let at: Point = point_on(road, t)
+        let tile: u8 = tiles[tile_at(at.x, at.y)]
+        let last: bool = t == road.from || t == road.to
+        if last && tile == TILE_STREET {
+            if node_on(nodes, at) < 0 {
+                new_nodes += 1
+                new_streets += 1
+            }
+            continue
+        }
+        if tile != TILE_GRASS && tile != TILE_WATER { return TAKEN }
+        // It may touch no street but the ones it joins, or the two would make one wide field of asphalt.
+        let joins: i32 = if t == road.from + 1 && start == TILE_STREET { 1 } else { 0 } + if t == road.to - 1 && end == TILE_STREET { 1 } else { 0 }
+        if paved_beside(tiles, at.x, at.y).0 > joins { return TAKEN }
+        if last {
+            new_nodes += 1
+        } else if is_bank(tiles, road, t) {
+            new_nodes += 1
+            new_streets += 1
+        }
+    }
+    if nodes.len() + new_nodes > MAX_NODES || streets.len() + new_streets > MAX_STREETS { return TOO_MANY }
+    POSSIBLE
+}
+
+/// Builds that road, with a bridge wherever it crosses water. The arrays are whole, and `counts` says how much of each
+/// is used. The road's own streets are the last ones, from `number` on. The routes have to be built again after it.
 pub fn build_road(mut tiles: [u8], mut nodes: [Node], mut streets: [Street], mut buildings: [Building], mut people: [Person], mut counts: Counts, x0: i32, y0: i32, x1: i32, y1: i32) -> Outcome {
-    Outcome { reason: plan_road(tiles, nodes[0..counts.nodes.to_u64()], streets[0..counts.streets.to_u64()], x0, y0, x1, y1) }
+    let reason: i32 = plan_road(tiles, nodes[0..counts.nodes.to_u64()], streets[0..counts.streets.to_u64()], x0, y0, x1, y1)
+    if reason != POSSIBLE { return Outcome { reason } }
+    let road: Road = road_between(x0, y0, x1, y1)
+    let at: i32 = crossing_on(mut nodes, mut streets, mut buildings, mut people, mut counts, point_on(road, road.from))
+    let end: i32 = crossing_on(mut nodes, mut streets, mut buildings, mut people, mut counts, point_on(road, road.to))
+    let number: i32 = counts.streets.to_i32()
+    tiles[tile_on(road.level, road.line, road.from)] = TILE_STREET
+    for t in road.from + 1..road.to + 1 {
+        let here: u64 = tile_on(road.level, road.line, t)
+        if tiles[here] == TILE_WATER {
+            tiles[here] = TILE_BRIDGE
+            continue
+        }
+        tiles[here] = TILE_STREET
+        if t < road.to && !is_bank(tiles, road, t) { continue }
+        let node: i32 = if t == road.to { end } else { add_node(mut nodes, mut counts, point_on(road, t)) }
+        connect(mut nodes, mut streets, mut counts, at, node, if tiles[tile_on(road.level, road.line, t - 1)] == TILE_BRIDGE { 1 } else { 0 })
+        at = node
+    }
+    turn_back(nodes[0..counts.nodes.to_u64()], streets[0..counts.streets.to_u64()], buildings, mut people)
+    Outcome { number }
+}
+
+priv fn add_node(mut nodes: [Node], mut counts: Counts, tile: Point) -> i32 {
+    nodes[counts.nodes.to_u64()] = Node { x: tile_middle(tile.x), y: tile_middle(tile.y) }
+    counts.nodes += 1
+    counts.nodes.to_i32() - 1
+}
+
+/// The node on a tile. When there is none it makes one, and splits the street that runs through.
+priv fn crossing_on(mut nodes: [Node], mut streets: [Street], mut buildings: [Building], mut people: [Person], mut counts: Counts, tile: Point) -> i32 {
+    let there: i32 = node_on(nodes[0..counts.nodes.to_u64()], tile)
+    if there >= 0 { return there }
+    let node: i32 = add_node(mut nodes, mut counts, tile)
+    if street_at(nodes, streets[0..counts.streets.to_u64()], tile.x, tile.y) is .Some((which, cut)) {
+        split(mut nodes, mut streets, mut buildings, mut people, mut counts, which, cut, node)
+    }
+    node
+}
+
+/// Splits street `which` at `node`, `cut` units up it. The first half keeps the number and the second gets a new one.
+/// Nobody and nothing moves: only the street they are on, and how far up it, are told anew.
+priv fn split(mut nodes: [Node], mut streets: [Street], mut buildings: [Building], mut people: [Person], mut counts: Counts, which: i32, cut: i32, node: i32) {
+    let old: Street = streets[which.to_u64()]
+    let second: i32 = counts.streets.to_i32()
+    connect(mut nodes, mut streets, mut counts, node, old.b, 0)
+    nodes[node.to_u64()].links[if nodes[node.to_u64()].y == nodes[old.a.to_u64()].y { WEST } else { NORTH }] = which
+    for b in mut buildings {
+        if b.street == which && b.along > cut {
+            b.street = second
+            b.along -= cut
+        }
+    }
+    let moved: i32 = 0
+    for p in mut people {
+        if p.walking == 0 || p.street != which { continue }
+        let beyond: bool = p.along > cut
+        if beyond {
+            p.street = second
+            p.along -= cut
+            moved += 1
+        }
+        // Whoever goes on into the other half passes the new crossing first.
+        let across: bool = if p.ahead < 0 { buildings[p.place.to_u64()].street != p.street } else { p.ahead == if beyond { old.a } else { old.b } }
+        if across { p.ahead = node }
+    }
+    streets[second.to_u64()].open = old.open
+    streets[second.to_u64()].load = moved
+    streets[which.to_u64()] = Street { b: node, length: cut, load: old.load - moved, ..old }
+}
+
+/// Turns round whoever heads for a crossing with no way on, when there is one behind them. A closed street that was split
+/// can lead to such a crossing, as nobody gets through its other half.
+priv fn turn_back(nodes: [Node], streets: [Street], buildings: [Building], mut people: [Person]) {
+    let part: Vec<i32> = parts_of(nodes, streets)
+    for p in mut people {
+        if p.walking == 0 || p.ahead < 0 { continue }
+        let behind: i32 = other_end(streets[p.street.to_u64()], p.ahead)
+        let goal: Street = streets[buildings[p.place.to_u64()].street.to_u64()]
+        if !leads_to(part, p.ahead, goal) && leads_to(part, behind, goal) { p.ahead = behind }
+    }
+}
+
+priv fn leads_to(part: [i32], node: i32, goal: Street) -> bool {
+    part[node.to_u64()] == part[goal.a.to_u64()] || part[node.to_u64()] == part[goal.b.to_u64()]
+}
+
+/// The part of town that each node is in: open streets lead from it to every other node with the same number.
+priv fn parts_of(nodes: [Node], streets: [Street]) -> Vec<i32> {
+    let part: Vec<i32> = []
+    for i in 0..nodes.len() { part.push(i.to_i32()) }
+    let changed: bool = true
+    while changed {
+        changed = false
+        for s in streets {
+            let a: i32 = part[s.a.to_u64()]
+            let b: i32 = part[s.b.to_u64()]
+            if s.open == 0 || a == b { continue }
+            part[s.a.to_u64()] = std.num.min(a, b)
+            part[s.b.to_u64()] = std.num.min(a, b)
+            changed = true
+        }
+    }
+    part
 }
