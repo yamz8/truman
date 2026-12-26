@@ -16,7 +16,10 @@ A town in a browser tab whose people live their own days. Blood simulates it, pl
 - `web.blood`: the only functions the page may call, all named `tc_*`.
 - `testing.blood`: a whole town in memory, for tests. Each file's tests sit beside it in `*_tests.blood`.
 - `web/city.js`: loads the module and owns its arrays. The only JavaScript that knows how they are laid out.
-- `web/draw.js`, `web/main.js`, `web/index.html`, `web/style.css`: the picture and the controls. They read the arrays and never write them.
+- `web/main.js`, `web/index.html`, `web/style.css`: the frame loop, the controls and the link. `web/camera.js` pans, zooms and follows.
+- `web/draw.js`, `web/shaders.js`, `web/town.js`, `web/light.js`: the picture, in WebGL2. `town.js` lays out what never moves; `light.js` is the time of day.
+- `web/words.js`, `web/look.js`, `web/panel.js`, `web/ways.js`: names, faces, the sentences about what somebody does, the panel, and the way they will walk. The sentences repeat rules of `people_choices.blood` and `people_needs.blood`; change them together.
+- Only `web/city.js` touches the module. The rest reads its arrays and never writes them.
 
 ## Rules
 
@@ -36,4 +39,4 @@ A town in a browser tab whose people live their own days. Blood simulates it, pl
 omarchy agent look page "http://127.0.0.1:PORT/#code=tiny-city&people=1000&skip=4900" --size 1400x900 --after 1500 --out /path/shot.png
 ```
 
-Serve `web/` yourself with `python3 -m http.server PORT --bind 127.0.0.1` on a port of your own, and stop it when you finish. `skip` is the tick to start at: 4900 is 8:10 in the morning, 12600 is 21:00.
+Serve `web/` yourself with `python3 -m http.server PORT --bind 127.0.0.1` on a port of your own, and stop it when you finish. The link takes `code`, `people`, `speed`, `skip`, `person`, `building` and `stats=1`, which shows frame times. `skip` is the tick to start at: 4900 is 8:10 on Monday, 12600 is 21:00, 18900 is the Tuesday rush hour.

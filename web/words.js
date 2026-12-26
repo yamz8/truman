@@ -87,7 +87,12 @@ export class Words {
     }
     return names
   }
-  person(i) { return `${GIVEN[hash(this.seed, 3, i) % GIVEN.length]} ${FAMILY[hash(this.seed, 4, i) % FAMILY.length]}` }
+  // Children have the name of the first grown-up at home, and so do most couples. Flatmates each have their own.
+  person(i) {
+    const p = this.city.people, ours = [i, ...this.household(i)], first = Math.min(...ours), child = j => p[j * P.size + P.age] < 18
+    const family = ours.length === 2 || ours.some(child), shares = family && (child(i) || hash(this.seed, 6, i) % 4 > 0)
+    return `${GIVEN[hash(this.seed, 3, i) % GIVEN.length]} ${FAMILY[hash(this.seed, 4, shares ? first : i) % FAMILY.length]}`
+  }
   building(n) { return this.buildings[n] }
   // Numbers climb along the whole street, odd on one side and even on the other.
   address(n) {

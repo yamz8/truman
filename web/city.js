@@ -86,5 +86,8 @@ export class City {
   get streets() { return this.#view(this.at.streets, this.streetCount * S.size) }
   get buildings() { return this.#view(this.at.buildings, this.buildingCount * B.size) }
   get people() { return this.#view(this.at.people, this.count * P.size) }
+  // The route tables, by node to node: the way to leave and how many tiles it is. See routes.blood.
+  get next() { return new Uint8Array(this.e.memory.buffer, this.at.next, this.pairs) }
+  get dist() { return new Uint16Array(this.e.memory.buffer, this.at.dist, this.pairs) }
   get checksum() { return this.e.tc_checksum(this.at.people, this.count) >>> 0 }
 }

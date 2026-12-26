@@ -25,9 +25,8 @@ export function wholeStreets(city) {
 // The corners between person `i` and the door they walk to, in units, and how long the way is. The
 // tables hold only the next step, so this takes the same decisions as walk.blood, one crossing at a time.
 export function wayAhead(city, i) {
-  const { people, streets, nodes, buildings, nodeCount, at } = city, k = i * P.size, memory = city.e.memory.buffer
+  const { people, streets, nodes, buildings, nodeCount, next, dist } = city, k = i * P.size
   if (!people[k + P.walking]) return null
-  const next = new Uint8Array(memory, at.next, city.pairs), dist = new Uint16Array(memory, at.dist, city.pairs)
   const g = people[k + P.place] * B.size, goal = buildings[g + B.street], along = buildings[g + B.along]
   const end = s => [streets[s * S.size + S.a], streets[s * S.size + S.b]], points = [[people[k + P.x], people[k + P.y]]]
   const [goalA, goalB] = end(goal), goalLength = streets[goal * S.size + S.length]
