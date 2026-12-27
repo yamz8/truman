@@ -91,8 +91,8 @@ test "a festival draws a crowd, which goes home happier and is in bed on time" {
         assert knows
     }
     assert many > 100 && most > 70
-    // They stay for two hours or so.
-    assert quarters * 15 > many * 100
+    // They stay for the better part of the evening, and don't come and go.
+    assert quarters * 15 > party.guests * 130
     assert (glad - before) / many > 200
     let night: i32 = (party.ends / TICKS_PER_DAY + 1) * TICKS_PER_DAY + 3 * HOUR
     let _ = t.run(tick, night)
@@ -167,7 +167,7 @@ test "a flood stands on bridges and nobody stays on them, some are cut off, and 
         for i in 0..was.len() { assert t.streets[i].open == was[i].open }
         let night: i32 = 2 * TICKS_PER_DAY + 3 * HOUR
         let _ = t.run(tick, night)
-        assert counts_agree(t)
+        assert counts_agree(t) && count_wet(t) == 0
         for p in t.people { assert p.place == p.home && p.walking == 0 || p.place == p.work }
     }
     assert parted > 50
