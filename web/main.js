@@ -1,7 +1,7 @@
 // Runs the city and joins the map, the panel and the controls.
 import { B, City, KIND, load, P, TICKS_PER_DAY } from "./city.js"
 import { Camera } from "./camera.js"
-import { Painter } from "./draw.js"
+import { Painter, Sharpness } from "./draw.js"
 import { daySky, lightAt } from "./light.js"
 import { DOING, hex, portrait } from "./look.js"
 import { pack, unpack } from "./changes.js"
@@ -21,13 +21,17 @@ const LATEST = 28 * TICKS_PER_DAY, LIVES = 6e8
 // Whoever opens the page before noon still finds the morning's paper on the doorstep, in ticks.
 const NOON = 7200
 let city, words, news, painter, panel, paper, tools, pulse, wasm
-let speed = 1, before = 1, last = 0, owed = 0, picked = null, pointer = null, slow = 0, felt = 0
+const sharpness = new Sharpness()
+let speed = 1, before = 1, last = 0, worked = 0, owed = 0, picked = null, pointer = null, slow = 0, felt = 0
 // What a new town still has to live through: up to which tick, and the changes to make on the way.
 let ahead = null
 // How many days of a link were too long to live through.
 let skipped = 0
 // Opens whoever or whatever the link names. It may be a building that is only built on the way.
 let wanted = () => {}
+// How long the city may take of a frame, and what one tick takes lately, in milliseconds.
+const TICKING = 12
+let tickMs = 0.05
 const spent = { frames: 0, city: 0, draw: 0, since: 0 }
 
 const say = (id, text) => { if ($(id).textContent !== text) $(id).textContent = text }
@@ -76,6 +80,8 @@ function build(until = 390 * 10, plan = []) {
   painter.show(city, words)
   pulse.show(city.pulse(), null)
   owed = 0
+  sharpness.restart()
+  tickMs = count * 5e-5
   camera.fit()
   busy()
 }
@@ -193,6 +199,8 @@ function town(out) {
   $("more").setAttribute("aria-expanded", out)
 }
 
+// Where the clock is on the screen.
+let plate
 // Finds out which part of the screen the panels leave free.
 function layout(jump) {
   const width = innerWidth, height = innerHeight, topOf = id => $(id).getBoundingClientRect().top, style = document.documentElement.style
@@ -200,14 +208,15 @@ function layout(jump) {
   style.setProperty("--below", `${Math.round(height - dock + 8)}px`)
   if (folded() && $("tools").classList.contains("open")) dock = topOf("tools")
   style.setProperty("--dock", `${Math.round(height - dock + 8)}px`)
-  const free = { left: 0, top: narrow() ? document.querySelector("header").getBoundingClientRect().bottom : 0, right: width, bottom: dock }
+  plate = document.querySelector("header").getBoundingClientRect()
+  // On its side a phone may have a notch on the left, and the clock keeps clear of that already.
+  const free = { left: folded() ? Math.max(0, plate.left - 8) : 0, top: narrow() ? plate.bottom : 0, right: width, bottom: dock }
   if (!$("panel").hidden) {
     if (narrow()) free.bottom = topOf("panel")
     else free.right = $("panel").getBoundingClientRect().left
   }
   style.setProperty("--free", `${Math.round(height - free.bottom)}px`)
   // The newspaper lies between the clock and the panel, and a new one lands beside the clock, or below it on a phone.
-  const plate = document.querySelector("header").getBoundingClientRect()
   style.setProperty("--beside", `${Math.round(narrow() ? plate.left : plate.right + 14)}px`)
   style.setProperty("--under", `${Math.round(narrow() ? plate.bottom + 8 : plate.top)}px`)
   // Where there is no room for both it lies over the panel.
@@ -234,7 +243,8 @@ function buildingAt(sx, sy) {
 // Puts a mark at a spot of the map, or at the edge of the free part when that's out of sight.
 function place(id, [x, y], dx, dy) {
   const mark = $(id), { left, right, top, bottom } = camera.free, [sx, sy] = camera.toScreen(x, y), w = mark.offsetWidth, h = mark.offsetHeight
-  const px = Math.min(right - w - 8, Math.max(left + 8, sx + dx * w)), py = Math.min(bottom - h - 8, Math.max(top + 8, sy + dy * h))
+  // On its side a phone has the clock in a corner of the free part.
+  const px = Math.min(right - w - 8, Math.max(left + 8, sx + dx * w)), high = folded() && px < plate.right ? plate.bottom : top, py = Math.min(bottom - h - 8, Math.max(high + 8, sy + dy * h))
   mark.style.transform = `translate(${px.toFixed(1)}px, ${py.toFixed(1)}px)`
 }
 function marks() {
@@ -273,10 +283,12 @@ function refresh() {
 function frame(now) {
   // A tab that was hidden comes back to where it left off rather than racing to catch up.
   const passed = Math.min(now - last, 100)
+  if (!ahead) sharpness.note(now - last, worked, devicePixelRatio)
   last = now
   owed += passed / 1000 * 60 * speed
-  let ticks = Math.floor(owed)
-  owed -= ticks
+  // A device too slow for that many ticks lives fewer: a frame that took longer would only have still more to catch up with.
+  let ticks = Math.min(Math.floor(owed), Math.max(1, Math.floor(TICKING / tickMs)))
+  owed %= 1
   const t0 = performance.now()
   if (ahead) {
     // The days fly by until the town is where its link left it.
@@ -286,9 +298,11 @@ function frame(now) {
   } else if (ticks && news.run(ticks)) paper.deliver(speed)
   if (ticks) painter.moved(ticks)
   const t1 = performance.now()
+  // The one tick that a paper is written at says nothing about the others.
+  if (ticks && !ahead) tickMs += Math.min((t1 - t0) / ticks - tickMs, tickMs * 0.5) * 0.1
   // Nobody can aim a tool at a town that moves along with somebody.
   camera.step(passed / 1000, picked?.sort === "person" && !tools.inHand ? whereIs(picked.number) : null, still.matches)
-  painter.draw(camera, owed, still.matches ? 0 : now / 1000, Math.min(devicePixelRatio, 2))
+  painter.draw(camera, owed, still.matches ? 0 : now / 1000, sharpness.at(devicePixelRatio))
   const t2 = performance.now()
   marks()
   // The map can move under a mouse at rest, so what it names is looked up again too.
@@ -300,9 +314,10 @@ function frame(now) {
   spent.draw += t2 - t1
   spent.frames++
   if (now - spent.since > 1000) {
-    if (painter.measure) say("stats", `${Math.round(spent.frames * 1000 / (now - spent.since))} frames a second, city ${(spent.city / spent.frames).toFixed(2)} ms, drawing ${(spent.draw / spent.frames).toFixed(2)} ms, graphics chip ${painter.gpuMs.toFixed(2)} ms, ${painter.shown} people shown`)
+    if (painter.measure) say("stats", `${Math.round(spent.frames * 1000 / (now - spent.since))} frames a second, city ${(spent.city / spent.frames).toFixed(2)} ms, drawing ${(spent.draw / spent.frames).toFixed(2)} ms, graphics chip ${painter.gpuMs.toFixed(2)} ms, ${painter.shown} people shown on ${map.width} by ${map.height} pixels`)
     Object.assign(spent, { frames: 0, city: 0, draw: 0, since: now })
   }
+  worked = performance.now() - t0
   requestAnimationFrame(frame)
 }
 
@@ -446,7 +461,7 @@ function listen() {
   map.addEventListener("pointerleave", () => { unhover(); if (tools.at?.by === "mouse" && !tools.start) tools.rest() })
   map.addEventListener("contextmenu", e => e.preventDefault())
   // A finger that lets go while it moves would start a fling, and the next tap, on a button too, would only stop that.
-  map.addEventListener("touchmove", e => e.preventDefault(), { passive: false })
+  map.addEventListener("touchmove", e => { if (e.cancelable) e.preventDefault() }, { passive: false })
   map.addEventListener("wheel", e => {
     e.preventDefault()
     // A pinch on a touchpad arrives as a wheel with Control held, in much smaller steps.
@@ -537,7 +552,7 @@ function listen() {
     } else if (TOOLS.some(tool => tool.key === e.key.toLowerCase())) take(TOOLS.find(tool => tool.key === e.key.toLowerCase()).id, true)
     else if (step[e.key] && !e.target.closest("#panel, #news")) { e.preventDefault(); camera.pan(step[e.key][0] * 130, step[e.key][1] * 130, true) }
   })
-  addEventListener("resize", () => layout(true))
+  addEventListener("resize", () => { sharpness.restart(); layout(true) })
   addEventListener("hashchange", open)
 }
 
