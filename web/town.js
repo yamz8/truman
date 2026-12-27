@@ -206,6 +206,11 @@ export function layOut(city, seed, words, lettered) {
   // Streets: what is painted on them, what bars them and the lamps along them.
   const spot = n => [nodes[n * N.size + N.x] / MAP.unit, nodes[n * N.size + N.y] / MAP.unit]
   const arms = n => [N.north, N.east, N.south, N.west].filter(way => nodes[n * N.size + way] >= 0).length
+  const halfWidth = s => ways.main[ways.of[s]] ? 0.5 : 0.41
+  const bridgeRadius = (n, way) => {
+    const s = nodes[n * N.size + way]
+    return s >= 0 && streets[s * S.size + S.bridge] ? halfWidth(s) + 0.05 : 0
+  }
   // Everything paved, as a line and how far it reaches to each side, by a text that says the same.
   let paved = new Map()
   const pave = () => {
@@ -213,7 +218,7 @@ export function layOut(city, seed, words, lettered) {
     for (let s = 0; s < city.streetCount; s++) {
       part = roads[s] = empty()
       // The longest streets are the widest.
-      const level = ways.level(s), wide = ways.main[ways.of[s]] ? 0.5 : 0.41, axis = level ? 0 : 1
+      const level = ways.level(s), wide = halfWidth(s), axis = level ? 0 : 1
       const a = streets[s * S.size + S.a], z = streets[s * S.size + S.b], [x0, y0] = spot(a), [x1, y1] = spot(z), long = x1 - x0 + y1 - y0
       shape(axis, x0, y0, x1, y1, wide)
       for (const end of [a, z]) if (arms(end) === 1) {
@@ -242,12 +247,17 @@ export function layOut(city, seed, words, lettered) {
         block(level ? [ax, y0 + side - thick, bx, y0 + side + thick] : [x0 + side - thick, ay, x0 + side + thick, by], 0, high, roof, wall)
       }
       if (last >= 0) {
-        const from = Math.max(0, first - 0.95), to = Math.min(long, last + 0.95), r = wide + 0.05
+        // At a bend the two decks stop at the edges of the same dry landing.
+        const turns = n => (level ? [N.north, N.south] : [N.west, N.east]).map(way => bridgeRadius(n, way))
+        const start = turns(a), end = turns(z), r = wide + 0.05, post = 0.13
+        const from = Math.max(first - 0.95, ...start), to = Math.min(last + 0.95, long - Math.max(...end))
         block(across(from, to, r), 0, 0.1, 0xc99a6b, 0x8f6644, { fill: ROOF.planks, ridge: level ? 0 : 1 })
         for (const side of [-r, r]) {
-          beam(from, to, side, 0.055, 0.34, 0xf3e2c6)
+          // The east-west bridge supplies the shared corner post. The other rail ends at its face.
+          const i = side < 0 ? 0 : 1, joinA = !level && start[i], joinZ = !level && end[i]
+          beam(joinA ? joinA + post : from, joinZ ? long - joinZ - post : to, side, 0.055, 0.34, 0xf3e2c6)
           const posts = Math.max(2, Math.round((to - from) / 1.9) + 1)
-          for (let k = 0; k < posts; k++) { const t = from + (to - from) * k / (posts - 1); beam(t - 0.12, t + 0.12, side, 0.13, 0.46, 0xe07a54) }
+          for (let k = joinA ? 1 : 0; k < posts - (joinZ ? 1 : 0); k++) { const t = from + (to - from) * k / (posts - 1); beam(t - 0.12, t + 0.12, side, post, 0.46, 0xe07a54) }
         }
       }
       if (open) continue
@@ -402,7 +412,7 @@ export function layOut(city, seed, words, lettered) {
     // The piece of bridge `s` that the river covers when it stands there, with `part` of its width under water, and its middle.
     drowned(s, part) {
       look()
-      const a = streets[s * S.size + S.a], z = streets[s * S.size + S.b], [x0, y0] = spot(a), [x1, y1] = spot(z), level = ways.level(s), wide = ways.main[ways.of[s]] ? 0.5 : 0.41, r = (wide + 0.12) * part
+      const a = streets[s * S.size + S.a], z = streets[s * S.size + S.b], [x0, y0] = spot(a), [x1, y1] = spot(z), level = ways.level(s), r = (halfWidth(s) + 0.12) * part
       // Its ends rise out of the water.
       const dry = Math.min(0.62, (x1 - x0 + y1 - y0) * 0.2)
       return { rect: level ? [x0 + dry, y0 - r, x1 - dry, y0 + r] : [x0 - r, y0 + dry, x0 + r, y1 - dry], mid: [(x0 + x1) / 2, (y0 + y1) / 2] }

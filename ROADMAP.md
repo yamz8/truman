@@ -18,7 +18,7 @@ What Truman can do, what comes next, and what isn't right yet. Nothing here has 
 ## Next
 
 - [Watch five new players](PLAYTEST.md) and see how many can tell a story about one person and undo a change.
-- Check actual phones, Safari, Firefox and a screen reader. Measure how long it takes to reach Tuesday on a low-end phone.
+- Check actual phones, Safari and a screen reader. Measure how long it takes to reach Tuesday on a low-end phone. The main story flow has passed in desktop Chrome, Firefox and WebKitGTK.
 - Measure loading for old towns before deciding whether replay files should hold periodic snapshots.
 
 ## Not right yet
@@ -27,7 +27,6 @@ What Truman can do, what comes next, and what isn't right yet. Nothing here has 
 - Some schools are nearly empty.
 - With 50,000 people it gets crowded: hundreds can share one home.
 - People sometimes visit a friend who isn't in.
-- Where two bridges meet at a right angle, their railings cross.
 - A very big or old town can take a long time to replay.
 
 ## Ideas
