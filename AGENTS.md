@@ -23,7 +23,7 @@ A town in a browser tab whose people live their own days. Blood simulates it, pl
 - `testing.blood`: a whole town in memory, for tests. Each file's tests sit beside it in `*_tests.blood`.
 - `web/city.js`: loads the module and owns its arrays. The only JavaScript that knows how they are laid out.
 - `web/main.js`, `web/index.html`, `web/style.css`: the frame loop, the controls and the link. `web/camera.js` pans, zooms and follows.
-- `web/draw.js`, `web/shaders.js`, `web/town.js`, `web/light.js`: the picture, in WebGL2. `town.js` lays out what stands still, each lot and street on its own, so a change lays out only what it touched; `light.js` is the time of day.
+- `web/draw.js`, `web/shaders.js`, `web/town.js`, `web/fair.js`, `web/light.js`: the picture, in WebGL2. `fair.js` lays out what a festival or a market puts up, and where its guests stand. `SHUT_AT` in `draw.js` repeats when `events.blood` shuts a bridge; change them together. `town.js` lays out what stands still, each lot and street on its own, so a change lays out only what it touched; `light.js` is the time of day.
 - `web/diary.js`: a person's memories, told as sentences. `web/news.js`: the town's newspaper, one each morning.
 - `web/words.js`, `web/look.js`, `web/panel.js`, `web/ways.js`: names, faces, the sentences about what somebody does, the panel, and the way they will walk. The sentences repeat rules of `people_choices.blood` and `people_needs.blood`; change them together.
 - `web/tools.js`, `web/changes.js`, `web/pulse.js`: the tools in the hand and what they would do, making a change and telling about it (and writing it in the link), and the numbers of how the town is doing.
