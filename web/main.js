@@ -195,6 +195,8 @@ function town(out) {
   $("more").setAttribute("aria-expanded", out)
 }
 
+// Where the clock is on the screen.
+let plate
 // Finds out which part of the screen the panels leave free.
 function layout(jump) {
   const width = innerWidth, height = innerHeight, topOf = id => $(id).getBoundingClientRect().top, style = document.documentElement.style
@@ -202,14 +204,15 @@ function layout(jump) {
   style.setProperty("--below", `${Math.round(height - dock + 8)}px`)
   if (folded() && $("tools").classList.contains("open")) dock = topOf("tools")
   style.setProperty("--dock", `${Math.round(height - dock + 8)}px`)
-  const free = { left: 0, top: narrow() ? document.querySelector("header").getBoundingClientRect().bottom : 0, right: width, bottom: dock }
+  plate = document.querySelector("header").getBoundingClientRect()
+  // On its side a phone may have a notch on the left, and the clock keeps clear of that already.
+  const free = { left: folded() ? Math.max(0, plate.left - 8) : 0, top: narrow() ? plate.bottom : 0, right: width, bottom: dock }
   if (!$("panel").hidden) {
     if (narrow()) free.bottom = topOf("panel")
     else free.right = $("panel").getBoundingClientRect().left
   }
   style.setProperty("--free", `${Math.round(height - free.bottom)}px`)
   // The newspaper lies between the clock and the panel, and a new one lands beside the clock, or below it on a phone.
-  const plate = document.querySelector("header").getBoundingClientRect()
   style.setProperty("--beside", `${Math.round(narrow() ? plate.left : plate.right + 14)}px`)
   style.setProperty("--under", `${Math.round(narrow() ? plate.bottom + 8 : plate.top)}px`)
   // Where there is no room for both it lies over the panel.
@@ -236,7 +239,8 @@ function buildingAt(sx, sy) {
 // Puts a mark at a spot of the map, or at the edge of the free part when that's out of sight.
 function place(id, [x, y], dx, dy) {
   const mark = $(id), { left, right, top, bottom } = camera.free, [sx, sy] = camera.toScreen(x, y), w = mark.offsetWidth, h = mark.offsetHeight
-  const px = Math.min(right - w - 8, Math.max(left + 8, sx + dx * w)), py = Math.min(bottom - h - 8, Math.max(top + 8, sy + dy * h))
+  // On its side a phone has the clock in a corner of the free part.
+  const px = Math.min(right - w - 8, Math.max(left + 8, sx + dx * w)), high = folded() && px < plate.right ? plate.bottom : top, py = Math.min(bottom - h - 8, Math.max(high + 8, sy + dy * h))
   mark.style.transform = `translate(${px.toFixed(1)}px, ${py.toFixed(1)}px)`
 }
 function marks() {
@@ -453,7 +457,7 @@ function listen() {
   map.addEventListener("pointerleave", () => { unhover(); if (tools.at?.by === "mouse" && !tools.start) tools.rest() })
   map.addEventListener("contextmenu", e => e.preventDefault())
   // A finger that lets go while it moves would start a fling, and the next tap, on a button too, would only stop that.
-  map.addEventListener("touchmove", e => e.preventDefault(), { passive: false })
+  map.addEventListener("touchmove", e => { if (e.cancelable) e.preventDefault() }, { passive: false })
   map.addEventListener("wheel", e => {
     e.preventDefault()
     // A pinch on a touchpad arrives as a wheel with Control held, in much smaller steps.
