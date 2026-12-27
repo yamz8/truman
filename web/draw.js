@@ -54,8 +54,9 @@ export class Painter {
   constructor(canvas) {
     this.canvas = canvas
     // The graphics chip can be taken away, by sleep for one: everything on it is then made again.
-    canvas.addEventListener("webglcontextlost", e => { e.preventDefault(); this.gl = null })
-    canvas.addEventListener("webglcontextrestored", () => { this.#start(); if (this.city) this.show(this.city, this.words) })
+    // Until then the calls to it do nothing, but asking it for a number gives none, so nothing is drawn.
+    canvas.addEventListener("webglcontextlost", e => { e.preventDefault(); this.lost = true })
+    canvas.addEventListener("webglcontextrestored", () => { this.lost = false; this.#start(); if (this.city) this.show(this.city, this.words) })
     this.#start()
   }
   #start() {
@@ -654,7 +655,7 @@ export class Painter {
   // Draws the city as `camera` sees it, `part` of the way through the last tick. `seconds` moves the water.
   draw(camera, part, seconds, density) {
     const { gl, canvas, city, frame } = this
-    if (!gl) return
+    if (this.lost) return
     const width = Math.round(camera.width * density), height = Math.round(camera.height * density), scale = camera.scale * density
     if (canvas.width !== width || canvas.height !== height || !this.pictures) this.#size(width, height)
     const now = performance.now()
