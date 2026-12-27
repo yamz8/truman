@@ -19,6 +19,10 @@ const SPILL = 900
 // How many ticks after the river began to rise the first bridge is shut, and the second, by the levels in events.blood,
 // and how many more until everybody has got off and it may be shown under water.
 const SHUT_AT = [1500, 2400], GETTING_OFF = 300
+// What part of the pixels along a side the picture gives up, one step after the other, and the fewest it keeps to one of the page.
+const STEPS = [1, 0.85, 0.72, 0.6], FEWEST = 1.2
+// A frame is late when fewer than 48 come in a second, and this is how long frames must come in time before the picture gets sharper again, in milliseconds.
+const LATE = 21, PATIENCE = 20000
 const calm = matchMedia("(prefers-reduced-motion: reduce)")
 const NOTHING_APART = { lots: new Set(), trees: new Set() }
 
@@ -29,6 +33,68 @@ const CORNERS = [0, 1, 2, 3, 4, 5, 6, 7].flatMap(face => {
   return [ax, ay, low, face, bx, by, low, face, bx, by, low + 1, face, ax, ay, low + 1, face]
 })
 const FACES = [0, 1, 2, 3, 4, 5, 6, 7].flatMap(face => [0, 1, 2, 0, 2, 3].map(corner => face * 4 + corner))
+
+// How many pixels the picture has to one of the page: as many as the screen, up to two, as long as frames come in time.
+// When they don't it takes fewer, in steps too small to jump at the eye, and holds on to them for long, so that it never
+// goes back and forth. A graphics chip can't be asked how busy it is, so this goes by the time from one frame to the next.
+export class Sharpness {
+  #step = 0
+  #seen = { frames: 0, late: 0, time: 0 }
+  // How long a frame took before the first step down.
+  #before = 0
+  // How long it has been calm, how long it must be before a step up, and how much is still to pass unseen, in milliseconds.
+  #calm = 0
+  #patience = PATIENCE
+  #rest = 0
+  constructor() { this.restart() }
+  // Another town, or another size of the page, may be easier to draw. The first moments are slow whatever the size.
+  restart() {
+    this.#step = 0
+    this.#patience = PATIENCE
+    this.#settle(1500)
+  }
+  #settle(ms) {
+    this.#seen = { frames: 0, late: 0, time: 0 }
+    this.#calm = 0
+    this.#rest = ms
+  }
+  // The pixels for one of the page on a screen that has `ratio`.
+  at(ratio) {
+    const most = Math.min(ratio, 2)
+    return Math.max(Math.min(most, FEWEST), most * STEPS[this.#step])
+  }
+  // One frame on: it came `passed` ms after the one before, and the page itself worked `busy` ms on that one.
+  note(passed, busy, ratio) {
+    // A page that was hidden, or worked for long itself, says nothing about the graphics chip.
+    if (passed > 250) this.#settle(Math.max(this.#rest, 1000))
+    if (passed > 250 || busy > 11) return
+    if (this.#rest > 0) { this.#rest -= passed; return }
+    const seen = this.#seen
+    seen.frames++
+    seen.time += passed
+    if (passed > LATE) seen.late++
+    if (seen.frames < 45) return
+    const took = seen.time / seen.frames, slow = seen.late > seen.frames * 0.1, calm = this.#calm + seen.time
+    this.#settle(0)
+    if (slow) {
+      const now = this.at(ratio)
+      if (!this.#step) this.#before = took
+      if (this.#step < STEPS.length - 1) this.#step++
+      // At the last step and hardly faster for it: the pixels aren't what takes so long, or the screen shows no more
+      // frames than this, as a phone does to save its battery. Then the picture may as well be sharp.
+      if (this.at(ratio) === now && this.#step) {
+        if (took > this.#before * 0.9) { this.#step = 0; this.#rest = this.#patience *= 3 }
+      } else this.#settle(200)
+    } else if (this.#step) {
+      this.#calm = calm
+      if (calm < this.#patience) return
+      // Each time that this turns out too much, it takes longer before the next.
+      this.#step--
+      this.#patience *= 3
+      this.#settle(200)
+    }
+  }
+}
 
 export class Painter {
   // Where everybody was before the last ticks and after them, and how far aside of the middle of
