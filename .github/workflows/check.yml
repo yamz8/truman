@@ -1,6 +1,14 @@
 name: Check Truman
 
-on: [push, pull_request]
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the checked main branch to GitHub Pages
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -37,18 +45,41 @@ jobs:
           blood check
           blood lint
           blood test
-      - name: Build and check the browser module
-        run: |
-          bin/build
-          node bin/check.mjs --correctness-only
+      - name: Build and check the static site
+        run: bin/pack --correctness-only
       - name: Exercise the town in headless Chrome
         env:
           CHROME_BIN: google-chrome
           TRUMAN_SWIFTSHADER: '1'
           LIMIT: '240'
         run: |
-          bin/serve &
+          # Serve the exact files to be uploaded under the same path as a project site.
+          mkdir -p "$RUNNER_TEMP/site"
+          cp -R dist "$RUNNER_TEMP/site/truman"
+          python3 -m http.server 8361 --bind 127.0.0.1 --directory "$RUNNER_TEMP/site" &
           server=$!
           trap 'kill "$server"' EXIT
-          curl --fail --retry 10 --retry-delay 1 --retry-connrefused --output /dev/null http://127.0.0.1:8361/
-          node bin/drive.mjs bin/browser-check.mjs http://127.0.0.1:8361/
+          curl --fail --retry 10 --retry-delay 1 --retry-connrefused --output /dev/null http://127.0.0.1:8361/truman/
+          node bin/drive.mjs bin/browser-check.mjs http://127.0.0.1:8361/truman/
+      - name: Upload the tested files
+        if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: dist
+
+  publish:
+    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    concurrency: pages
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Publish to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
