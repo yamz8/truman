@@ -1,6 +1,8 @@
 // Runs the city and joins the map, the panel and the controls.
 import { B, City, KIND, load, P, TICKS_PER_DAY } from "./city.js"
 import { Camera } from "./camera.js"
+import { Cinema } from "./cinema.js"
+import { Comparison } from "./compare.js"
 import { recall } from "./diary.js"
 import { Painter, Sharpness } from "./draw.js"
 import { daySky, lightAt } from "./light.js"
@@ -20,10 +22,12 @@ const $ = id => document.getElementById(id)
 const map = $("map"), camera = new Camera(), still = matchMedia("(prefers-reduced-motion: reduce)")
 const FLOOR = 0.34
 const sounds = new Sounds(), street = new StreetView($("street-view"))
+const comparison = new Comparison(still, note)
 let book, landing = {}
 // Whoever opens the page before noon still finds the morning's paper on the doorstep, in ticks.
 const NOON = 7200
 let city, words, news, painter, panel, paper, tools, pulse, wasm
+let cinema, shot, quietAt
 const sharpness = new Sharpness()
 let speed = 1, before = 1, last = 0, worked = 0, owed = 0, picked = null, pointer = null, slow = 0, felt = 0
 // What a new town still has to live through: up to which tick, and the changes to make on the way.
@@ -47,6 +51,42 @@ function setSpeed(next) {
   if (speed) before = speed
   speed = next
   for (const b of document.querySelectorAll("[data-speed]")) b.setAttribute("aria-pressed", Number(b.dataset.speed) === speed)
+}
+
+// Cinema borrows the running town and has a camera of its own. The panel and map stay where we left them.
+function watch() {
+  tools.take("look")
+  unhover()
+  painter.mark([], 0, [])
+  cinema = new Cinema(city, words, whereIs, picked)
+  shot = null
+  $("screening").showModal()
+  showCredits()
+}
+function showCredits() {
+  quietAt = performance.now() + 4200
+  $("screening").classList.remove("quiet")
+}
+function leaveCinema() {
+  if (!cinema) return
+  cinema = null
+  $("screening").close()
+  if (camera.following && picked?.sort === "person") {
+    camera.follow(...whereIs(picked.number), camera.scale)
+    camera.jump()
+  }
+  slow = felt = 0
+}
+function project(now, seconds) {
+  cinema.step(seconds, still.matches, innerWidth, innerHeight, speed)
+  if (shot !== cinema.number) {
+    shot = cinema.number
+    showCredits()
+  }
+  say("shot-title", cinema.title)
+  say("shot-time", weekday(city.tick) + " · " + clock(city.tick) + " · " + weather(city).name)
+  say("film-play", speed ? "Pause town" : "Run town")
+  if (now >= quietAt) $("screening").classList.add("quiet")
 }
 
 // Keep the requested moment in the address bar until every edit has succeeded.
@@ -132,6 +172,8 @@ function busy() {
 
 // A first look has a paper to read. Go and Random still start on Monday.
 function open(hash = location.hash) {
+  leaveCinema()
+  if (comparison.dialog.open) comparison.close()
   if (book.dialog.open) book.dialog.close()
   let target
   try { target = readLink(expand(hash)) }
@@ -349,7 +391,7 @@ function refresh() {
   document.documentElement.toggleAttribute("data-night", light.lamps > 0.6)
   say("count", `${outside.toLocaleString("en")} of ${city.count.toLocaleString("en")} out`)
   ;[...$("legend").children].forEach((row, i) => { const n = row.lastElementChild, text = painter.walkers[i].toLocaleString("en"); if (n.textContent !== text) n.textContent = text })
-  if (!picked) return
+  if (!picked || cinema) return
   if (picked.sort === "building") painter.mark([], 0, [picked.number])
   else {
     const p = city.people, k = picked.number * P.size, look = DOING[p[k + P.doing]], goal = p[k + P.place], way = wayAhead(city, picked.number), face = portrait(words.seed, picked.number, p[k + P.age], look.color)
@@ -373,6 +415,12 @@ function refresh() {
 function frame(now) {
   // A tab that was hidden comes back to where it left off rather than racing to catch up.
   const passed = Math.min(now - last, 100)
+  if (comparison.dialog.open) {
+    last = now
+    comparison.frame(now, passed)
+    requestAnimationFrame(frame)
+    return
+  }
   if (!ahead) sharpness.note(now - last, worked, devicePixelRatio)
   last = now
   if (!book.dialog.open && !$("problem").open) owed += passed / 1000 * 60 * speed
@@ -391,13 +439,15 @@ function frame(now) {
   // The one tick that a paper is written at says nothing about the others.
   if (ticks && !ahead) tickMs += Math.min((t1 - t0) / ticks - tickMs, tickMs * 0.5) * 0.1
   // Nobody can aim a tool at a town that moves along with somebody.
-  camera.step(passed / 1000, picked?.sort === "person" && !tools.inHand ? whereIs(picked.number) : null, still.matches)
+  if (cinema) project(now, passed / 1000)
+  else camera.step(passed / 1000, picked?.sort === "person" && !tools.inHand ? whereIs(picked.number) : null, still.matches)
+  const view = cinema?.camera ?? camera
   const seconds = still.matches ? 0 : now / 1000, sky = weather(city)
-  painter.draw(camera, owed, seconds, sharpness.at(devicePixelRatio), sky)
-  street.draw(city, camera, sky, seconds, speed ? owed : 1)
+  painter.draw(view, owed, seconds, sharpness.at(devicePixelRatio), sky)
+  street.draw(city, view, sky, seconds, speed ? owed : 1)
   if (book.preview) book.capture(map, street.canvas, camera)
   const t2 = performance.now()
-  marks()
+  if (!cinema) marks()
   // The map can move under a mouse at rest, so what it names is looked up again too.
   if (now > slow) { slow = now + 200; refresh(); if (pointer) pointer.hover = true }
   if (now > felt) { felt = now + 1500; pulse.show(city.pulse(), tools.effect) }
@@ -483,6 +533,18 @@ function changed(all, previous) {
 }
 
 function listen() {
+  const compare = () => {
+    unhover()
+    comparison.open(wasm, tools, picked?.sort === "person" ? picked.number : null)
+  }
+  $("compare").onclick = compare
+  const screen = $("screening")
+  $("cinema").onclick = watch
+  $("exit-film").onclick = leaveCinema
+  screen.oncancel = leaveCinema
+  screen.onpointermove = screen.onpointerdown = screen.onfocusin = showCredits
+  $("next-shot").onclick = () => cinema.next()
+  $("film-play").onclick = () => { setSpeed(speed ? 0 : before); link() }
   // One finger or the mouse drags the map, two fingers pinch it, and a press that stays put picks.
   const fingers = new Map()
   // With a tool in hand that is the same, but for a road: a drag that starts on a street draws one.
@@ -648,7 +710,16 @@ function listen() {
 
   const step = { ArrowLeft: [1, 0], ArrowRight: [-1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }
   addEventListener("keydown", e => {
-    if (book.dialog.open || $("problem").open || ahead) return
+    if (book.dialog.open || $("problem").open || comparison.dialog.open || ahead) return
+    if (cinema) {
+      showCredits()
+      if (e.altKey || e.metaKey || e.ctrlKey) return
+      if (e.key.toLowerCase() === "v") leaveCinema()
+      else if (e.key === "ArrowRight") cinema.next()
+      else if (e.key === " " && !e.target.closest("button")) { e.preventDefault(); $("film-play").click() }
+      else if (["1", "2", "3"].includes(e.key)) { setSpeed([1, 4, 16][Number(e.key) - 1]); link() }
+      return
+    }
     // Escape gives up the road that was begun, then puts the tool away, then the paper, unless the keyboard is in the panel, and then closes the panel.
     if (e.target.matches("[role=tab]") || ["Escape", "n", "N", " ", "1", "2", "3"].includes(e.key) && !e.target.matches("input, select")) queueMicrotask(link)
     if (e.key === "Escape") return tools.drop() ? again() : tools.inHand ? tools.take("look") : !$("panel").contains(e.target) && paper.shut() || pick(null)
@@ -667,6 +738,8 @@ function listen() {
     else if (e.key === "-") camera.zoom(1 / 1.5)
     else if (e.key === "0") camera.fit()
     else if (e.key === "m" || e.key === "M") meet()
+    else if (e.key.toLowerCase() === "v") watch()
+    else if (e.key.toLowerCase() === "q") compare()
     else if (e.key.toLowerCase() === "t") tomorrow()
     else if (e.key.toLowerCase() === "b") book.show()
     else if (e.key === "n" || e.key === "N") { if (ahead) return; if (!paper.shut() && !paper.read(true)) note(`The first paper comes out on ${weekday(TICKS_PER_DAY)} at 06:00`) }

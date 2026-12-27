@@ -7,6 +7,7 @@
 <title>Truman</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M0 0h16v16H0z' fill='%23163a78'/%3E%3Cpath d='M3 8l5-4 5 4v5H3z' fill='%23fff'/%3E%3Cpath d='M7 9h2v4H7z' fill='%23ffc64a'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="views.css">
 </head>
 <body>
 <canvas id="map" tabindex="0" role="application" aria-label="Map of the town. Arrow keys move it, plus and minus zoom, 0 shows the whole town. With a tool in hand, Enter uses it in the middle of the map."></canvas>
@@ -31,6 +32,12 @@
   <div id="reading">
     <button type="button" id="tomorrow" title="Advance to the next newspaper at 06:00 (T)">Tomorrow’s paper</button>
     <button type="button" id="shelf" title="Events, sound, bookmarks, saves and sharing (B)" aria-haspopup="dialog">Town book</button>
+  </div>
+  <div id="views">
+    <button id="cinema" type="button" aria-haspopup="dialog" title="Watch the town from a moving camera (V)">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="13" height="12" rx="2"/><path d="M15 10l6-3v10l-6-3"/></svg>Cinema</button>
+    <button id="compare" type="button" aria-haspopup="dialog" title="Compare two versions of the town (Q)">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21v-7q0-6-8-8m8 8q0-6 8-8M4 11V5h6m10 6V5h-6"/></svg>What if?</button>
   </div>
   <button id="outing" type="button" hidden></button>
 </header>
@@ -125,6 +132,78 @@
 </div>
 <p id="note" role="status"></p>
 <output id="stats" hidden></output>
+<dialog id="screening" aria-label="Cinema">
+  <div class="credits">
+    <div>
+      <p id="shot-time"></p>
+      <h2 id="shot-title"></h2>
+    </div>
+    <div class="transport">
+      <button type="button" id="film-play"></button>
+      <button type="button" id="next-shot" title="Next shot (Right arrow)">Next shot
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5l11 7-11 7zM19 5v14"/></svg></button>
+      <button type="button" id="exit-film" title="Leave cinema (Escape)">Exit</button>
+    </div>
+  </div>
+</dialog>
+<dialog id="comparison" aria-labelledby="fork-title">
+  <div class="compare-head">
+    <div class="fork-heading">
+      <h2 id="fork-title">What if?</h2>
+      <p id="fork-source"></p>
+    </div>
+    <div class="playback">
+      <button id="rewind" type="button" title="Replay from the beginning" aria-label="Replay from the beginning">
+        <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5v6h6M4 11a8 8 0 1 1 1 6"/></svg></button>
+      <button id="fork-play" type="button">Pause</button>
+      <div class="set" role="group" aria-label="Comparison speed">
+        <button type="button" data-rate="1">1×</button>
+        <button type="button" data-rate="4">4×</button>
+        <button type="button" data-rate="16">16×</button>
+      </div>
+      <button id="dawn" type="button" title="Advance both towns to the next 06:00">To morning</button>
+    </div>
+    <button id="back" type="button" title="Return to your untouched town (Escape)">Back to town
+      <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </div>
+  <div id="timeline">
+    <time id="fork-start"></time>
+    <progress id="fork-progress" aria-label="Time since the change"></progress>
+    <time id="fork-time"></time>
+  </div>
+  <div id="worlds">
+    <p id="preparing" role="status">Preparing both towns…</p>
+  </div>
+  <div class="compare-foot">
+    <div class="witness">
+      <div class="face" id="witness-face" aria-hidden="true"></div>
+      <div><small>One day with</small><h3 id="witness-name"></h3></div>
+      <button type="button" id="next-person">Next person</button>
+    </div>
+    <div class="set" role="group" aria-label="Camera in both towns">
+      <button type="button" data-lens="change">At the change</button>
+      <button type="button" data-lens="person">Follow</button>
+      <button type="button" data-lens="town">Whole town</button>
+    </div>
+  </div>
+</dialog>
+<template id="future">
+  <section class="future">
+    <div class="scene">
+      <canvas class="land" aria-hidden="true"></canvas>
+      <canvas class="street" aria-hidden="true"></canvas>
+      <span class="pin" aria-hidden="true"></span>
+      <h3></h3>
+    </div>
+    <div class="story">
+      <div class="numbers"><span></span><span></span><span></span></div>
+      <p class="caption"></p>
+      <p class="memory"></p>
+      <button type="button" class="export-future" title="Save this version as a replay">
+        <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg></button>
+    </div>
+  </section>
+</template>
 <script type="module" src="main.js"></script>
 </body>
 </html>
