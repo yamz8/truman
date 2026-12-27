@@ -88,9 +88,9 @@ test "who can't go home stays in one place, and sets out soon after the way open
             }
         }
         assert nights > 300
-        // Children sleep on until the morning.
+        // Children sleep on until the morning, and who goes to bed early takes as long as anybody at night.
         let waiting: Vec<u64> = []
-        for i in 0..600 { if is_cut_off(t, i) && t.people[i].doing == DO_REST && t.people[i].walking == 0 && !is_child(t.people[i]) { waiting.push(i) } }
+        for i in 0..600 { if is_cut_off(t, i) && t.people[i].doing == DO_REST && t.people[i].walking == 0 && !is_child(t.people[i]) && (soon > LIGHT_SLEEP || !asleep(t.people[i], opened)) { waiting.push(i) } }
         assert waiting.len() > 10
         set_bridges(mut t, true)
         let _ = t.run(opened, opened + soon)
