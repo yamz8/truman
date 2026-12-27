@@ -80,8 +80,6 @@ test "a festival draws a crowd, which goes home happier and is in bed on time" {
         if tick == party.ends { for i in 0..1000 { if guests[i] { glad += t.people[i].joy } } }
     }
     let party: Event = latest(t, EVENT_FESTIVAL)
-    // Everybody who was there is counted, and remembers it.
-    assert party.guests == recalled(t, MEM_FESTIVAL, party.place)
     let many: i32 = 0
     for i in 0..1000 {
         if !guests[i] { continue }
@@ -90,6 +88,17 @@ test "a festival draws a crowd, which goes home happier and is in bed on time" {
         for m in t.memories[i * MEMORIES..(i + 1) * MEMORIES] { if m.what == MEM_FESTIVAL && m.place == party.place { knows = true } }
         assert knows
     }
+    // Everybody who was there is counted once, however often they came back.
+    let came: i32 = 0
+    for i in 0..1000 {
+        for m in t.memories[i * MEMORIES..(i + 1) * MEMORIES] {
+            if m.what != MEM_FESTIVAL || m.place != party.place { continue }
+            came += 1
+            break
+        }
+    }
+    assert party.guests == came && came >= many
+    assert recalled(t, MEM_FESTIVAL, party.place) > came
     assert many > 100 && most > 70
     // They stay for the better part of the evening, and don't come and go.
     assert quarters * 15 > party.guests * 130

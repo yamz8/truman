@@ -24,6 +24,8 @@ let city, words, news, painter, panel, paper, tools, pulse, wasm
 let speed = 1, before = 1, last = 0, owed = 0, picked = null, pointer = null, slow = 0, felt = 0
 // What a new town still has to live through: up to which tick, and the changes to make on the way.
 let ahead = null
+// How many days of a link were too long to live through.
+let skipped = 0
 // Opens whoever or whatever the link names. It may be a building that is only built on the way.
 let wanted = () => {}
 const spent = { frames: 0, city: 0, draw: 0, since: 0 }
@@ -68,6 +70,7 @@ function build(until = 390 * 10, plan = []) {
   // A life too long to wait for loses its first days. What was changed in them is changed at the start.
   until = Math.max(until, plan.at(-1)?.time ?? 0)
   const lost = Math.ceil(Math.max(0, until - Math.min(LATEST, LIVES / count)) / TICKS_PER_DAY) * TICKS_PER_DAY
+  skipped = Math.min(lost, until) / TICKS_PER_DAY
   ahead = { until: Math.max(0, until - lost), plan: plan.map(({ time, change }) => ({ time: Math.max(0, time - lost), change })) }
   catchUp(400)
   painter.show(city, words)
@@ -97,6 +100,7 @@ function busy() {
   wanted()
   link()
   planned()
+  if (skipped) note(`This link is from later on, but living all those days again would take too long. It is ${weekday(city.tick)} ${clock(city.tick)} here`)
   if (news.papers.length && city.tick % TICKS_PER_DAY < NOON) paper.deliver(speed)
   else paper.open(city, words)
 }
@@ -524,7 +528,7 @@ function listen() {
     else if (e.key === "-") camera.zoom(1 / 1.5)
     else if (e.key === "0") camera.fit()
     else if (e.key === "m" || e.key === "M") meet()
-    else if (e.key === "n" || e.key === "N") { if (!paper.shut() && !paper.read(true)) note(`The first paper comes out on ${weekday(TICKS_PER_DAY)} at 06:00`) }
+    else if (e.key === "n" || e.key === "N") { if (ahead) return; if (!paper.shut() && !paper.read(true)) note(`The first paper comes out on ${weekday(TICKS_PER_DAY)} at 06:00`) }
     // A name in a text is no button, but it's pressed like one.
     else if (e.key === "Enter" && e.target.matches(".name")) e.target.click()
     else if (e.key === "Enter" && tools.inHand && !e.target.matches("button, summary")) {

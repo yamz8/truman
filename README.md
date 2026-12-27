@@ -14,6 +14,12 @@ At night the lamps come on, and most of the town goes home.
 
 ![The town at night, with lit windows and streets](pictures/night.webp)
 
+## Read all about it
+
+Everybody remembers their life, and you can read it in their diary: who they met, where they went, and the night they couldn't get home. A newspaper comes out every morning at six. It only tells what really happened, and a click on a name in it opens that person's diary.
+
+There is a festival now and then, a market every week, and sometimes the river rises over the bridges. You can call for each of them yourself.
+
 ## Change it and see who it touches
 
 Close a bridge, lay a road, clear a building, or build a home, a workplace, a shop, a café, a school or a park. Then watch what people do about it. Close every bridge in the evening, and whoever is on the wrong side has dinner in a café, stays with a friend or sleeps at the office, until there is a way home again.
@@ -24,7 +30,7 @@ Undo takes the whole town back to the moment before your last change, with every
 
 ## Every word is a town
 
-Type any word as the city code and you get the town that belongs to it, with its own river, streets and people. The same word always gives the same town, on every computer, so a link is all it takes to show somebody yours. The link holds your changes and when you made them, too, and whoever opens it gets your town at the moment you copied it.
+Type any word as the city code and you get the town that belongs to it, with its own river, streets and people. The same word always gives the same town, on every computer, so a link is all it takes to show somebody yours. The link holds your changes and when you made them, too, and whoever opens it gets your town at the moment you copied it. Only a town that is very big or very old starts some days earlier, because living all of them again would take too long.
 
 | Key | Action |
 | --- | --- |
@@ -38,6 +44,7 @@ Type any word as the city code and you get the town that belongs to it, with its
 | C, X | Close or open a street, clear a building |
 | R | Lay a road: press on a street and drag |
 | H, W, S, F, O, P | Build a home, workplace, shop, café, school or park |
+| E, K, L | Call for a festival or a market in a park, or let the river rise |
 | Enter | Use the tool in the middle of the map |
 | Ctrl+Z | Undo the last change |
 

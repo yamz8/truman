@@ -170,7 +170,7 @@ summary { cursor: pointer; white-space: nowrap; font-variant-numeric: tabular-nu
 .turns button:disabled { visibility: hidden; }
 .turns .away { min-width: 36px; padding: 0; margin-left: auto; font-size: 24px; line-height: 1; }
 #news h2 { font: 700 min(66px, calc(158cqi / var(--long))) / 1.08 var(--headline); text-align: center; letter-spacing: -.01em; margin: 0 0 8px; }
-.folio { display: flex; justify-content: space-between; padding: 4px 2px; border-top: 1px solid var(--rule); border-bottom: 4px double var(--rule); font-size: 14px; }
+.folio { display: flex; white-space: nowrap; justify-content: space-between; padding: 4px 2px; border-top: 1px solid var(--rule); border-bottom: 4px double var(--rule); font-size: 14px; }
 .leaf { display: grid; grid-template-columns: 1fr; }
 #news h3 { font: 700 20px/1.18 var(--headline); text-wrap: balance; }
 .lead { padding: 14px 0 16px; }

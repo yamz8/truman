@@ -259,7 +259,7 @@ export class Tools {
     if (event === EVENT.flood) {
       const tx = Math.floor(x), ty = Math.floor(y), at = this.#tileAt(tx, ty)
       if (at !== TILE.water && at !== TILE.bridge) return null
-      return { key: `flood ${tx} ${ty} ${on} ${about}`, areas: [{ area: [tx, ty, tx + 1, ty + 1], ...on ? NO : YES, round: 1 }], ...on ? { text: "The river is high already" } : { change: ["event", event, -1], verb: "Flood", text: "Let the river rise" } }
+      return { key: `flood ${tx} ${ty} ${on} ${about}`, areas: [{ area: [tx, ty, tx + 1, ty + 1], ...on ? NO : YES, round: 1 }], ...on ? { text: "There is a flood already, or there soon will be" } : { change: ["event", event, -1], verb: "Flood", text: "Let the river rise" } }
     }
     let n = -1, least = Math.max(0.5, reach)
     for (let i = 0; i < city.buildingCount; i++) {

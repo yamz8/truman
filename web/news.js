@@ -2,7 +2,7 @@
 // at that very tick. It tells only what people remember, what was changed and what can be counted. Which words it uses
 // follows from the town and from the number of the paper.
 import { B, DO, E, EVENT, KIND, M, MAP, MEMORIES, MEMORY, P, S, STATE, TICKS_PER_DAY } from "./city.js"
-import { dayNumber, hoursLong, minutesLong, recall, trouble } from "./diary.js"
+import { dayNumber, hoursLong, isDark, minutesLong, recall, trouble } from "./diary.js"
 import { clock, dayOf, hash, listed, tell, weekday } from "./words.js"
 
 const HOUR = 600, SIX = 6 * HOUR
@@ -184,8 +184,8 @@ class Edition {
     this.story("change", hit.length ? 600 + this.size(hit.length) : 160, used => {
       const one = best(hit, used, this.tale), stay = one && this.away(one.i).stay
       return {
-        head: stay ? this.awayHead(one.i, name, `close${s}`) : hit.length ? pick(4, `${name} close${s}, and ${people(hit.length)} can’t get home`, `${name} close${s}: no way home for ${number(hit.length)}`) : pick(5, `${name} take${s} a rest`, `${name} close${s}, and nobody is cut off`),
-        first: [`${which} ${are} closed ${when}${again ? again === turned.length ? ", but not for long" : `, ${number(again)} of them not for long` : ""}. ${hit.length ? `${cap(people(hit.length))} could not get home.` : "Nobody was cut off from home by it."}`],
+        head: stay ? this.awayHead(one.i, name, `close${s}`) : hit.length ? pick(4, `${name} close${s}, and ${people(hit.length)} can’t get home`, `${name} close${s}: no way home for ${number(hit.length)}`) : pick(5, `${name} take${s} a rest`, `No way through: ${name} close${s}`),
+        first: [`${which} ${are} closed ${when}${again ? again === turned.length ? ", but not for long" : `, ${number(again)} of them not for long` : ""}. ${hit.length ? `${cap(people(hit.length))} could not get home.` : "Nobody has found the way home cut by it."}`],
         more: [one && this.awayTold(one.i), ...this.aftermath(hit)], faces: one ? [one.i, stay?.other] : [], scene,
       }
     }, `${which} closed`)
@@ -265,23 +265,24 @@ class Edition {
       if (kind === EVENT.flood) {
         // Of whoever had more than one street in the way nobody can say which, but with more than one under water it was those.
         const hit = all(MEMORY.cutOff, one => during(one) && (one.other >= 0 ? trouble(city, one.other, one.tick) === "under water" : wet.length > 1))
-        const under = [...new Set([...wet, ...hit.map(({ other }) => other).filter(n => n >= 0)])].map(words.street, words), still = underWater(city).length > 0
+        const under = [...new Set([...wet, ...hit.map(({ other }) => other).filter(n => n >= 0)])].map(words.street, words), still = now && underWater(city).length > 0, before = starts <= this.from
         story("flood", 500 + call + size(hit.length), used => {
           const one = best(hit, used, this.tale), stay = one && this.away(one.i).stay
           return {
-            head: stay ? this.awayHead(one.i, "The river", "rises") : now ? pick(17, "The river comes to town", "The river gets out of bed") : pick(18, "The river goes back to bed", "High water, and down again", under.length ? `Wet feet on ${under[0]}` : "Not even wet feet"),
-            first: [`${called ? "Somebody asked the river to rise. It did, " : "The river began to rise "}${on(starts)}${now ? "" : `, and was back in its bed ${on(ends)}`}.${under.length ? ` ${cap(names(under, 3))} ${still ? under.length === 1 ? "is" : "are" : under.length === 1 ? "was" : "were"} under water.` : ""}${hit.length ? ` ${cap(people(hit.length))} could not get home.` : " Nobody was cut off from home by it."}`],
+            head: stay ? this.awayHead(one.i, "The river", "rises") : now ? pick(17, "The river comes to town", "The river gets out of bed") : pick(18, "The river goes back to bed", "High water, and down again", ...before ? [] : [under.length ? `Wet feet on ${under[0]}` : "Not even wet feet"]),
+            // The last paper told of the first part of it already. This one knows only what came after that, and says so.
+            first: [`${before ? "The river that began to rise " : called ? "Somebody asked the river to rise. It did, " : "The river began to rise "}${on(starts)}${now ? before ? " has not gone back to its bed yet" : "" : `${before ? " " : ", and "}was back in its bed ${on(ends)}`}.${under.length ? ` ${cap(names(under, 3))} ${still ? under.length === 1 ? "is" : "are" : under.length === 1 ? "was" : "were"} ${before ? "still " : ""}under water${before && !still ? " after our last paper" : ""}.` : ""}${hit.length ? ` ${cap(people(hit.length))} could not get home${before ? " since then" : ""}.` : before ? "" : " Nobody has found the way home cut by it."}`],
             more: [one && this.awayTold(one.i), ...this.aftermath(hit)], faces: one ? [one.i, stay?.other] : [], scene: "flood",
           }
         })
         continue
       }
-      const festival = kind === EVENT.festival, name = festival ? "festival" : "market", park = this.words.building(place), here = one => one.place === place && during(one), came = all(festival ? MEMORY.festival : MEMORY.market, here), pairs = festival ? all(MEMORY.friend, here) : []
+      const festival = kind === EVENT.festival, name = festival ? "festival" : "market", park = this.words.building(place), here = one => one.place === place && during(one), dark = isDark(starts) || isDark(Math.min(ends, this.tick) - 1), came = all(festival ? MEMORY.festival : MEMORY.market, here), pairs = festival ? all(MEMORY.friend, here) : []
       story(name, (festival ? 400 : 250) + call + size(guests), used => {
         const met = best(pairs, used), one = met ?? best(came, used, ({ other }) => other >= 0 ? 1 : 0), other = one?.other ?? -1
         return {
-          head: !guests ? `${park} has the ${festival ? "music" : "stalls"} all to itself` : met ? pick(19, `Music in ${park}, and ${given(one.i)} finds a friend`, `${given(one.i)} and ${given(other)} meet under the lights`)
-            : festival ? pick(20, `${cap(number(guests))} under the lights in ${park}`, `Music and lights in ${park}`) : pick(21, `Full bags in ${park}`, `Market day in ${park}`),
+          head: !guests ? `${park} has the ${festival ? "music" : "stalls"} all to itself` : met ? pick(19, `Music in ${park}, and ${given(one.i)} finds a friend`, `${given(one.i)} and ${given(other)} meet ${isDark(one.tick) ? "under the lights" : "at the festival"}`)
+            : festival ? pick(20, `${cap(number(guests))} ${dark ? "under the lights" : "at the festival"} in ${park}`, `Music${dark ? " and lights" : ""} in ${park}`) : pick(21, `Full bags in ${park}`, `Market day in ${park}`),
           first: tell`${called ? tell`Somebody called for a ${name}, and ${on(starts)} ${festival ? "the music began" : "the stalls were up"} in ${this.where(place)}.` : tell`There was a ${name} in ${this.where(place)} ${on(starts)}.`} ${guests ? cap(many(guests, "guest", "guests")) : "Nobody"} came.${
             met ? tell` ${this.known(one.i)} met ${this.who(other)}, ${this.about(other)}. They are friends now.` : one ? tell` ${this.known(one.i)} ${guests === 1 ? `had the ${festival ? "music" : "stalls"} to themselves` : festival ? "was one of them" : "did the shopping there"}${other >= 0 ? tell`, and so was a friend, ${this.who(other)}` : ""}.` : ""}`,
           more: [pairs.length > 1 && [`${cap(people(new Set(pairs.map(({ i }) => i)).size))} made a friend there.`], [now ? `It is still on, until ${clock(ends)}.` : `It was over at ${clock(ends)}.`]],
@@ -326,7 +327,7 @@ class Edition {
     if (found[MEMORY.friend].length) story("friend", 120 + size(found[MEMORY.friend].length), used => {
       const one = best(all(MEMORY.friend, ({ other }) => !used.has(other)), used)
       return one && {
-        head: pick(25, `${given(one.i)} and ${given(one.other)} are friends now`, `A new friend for ${given(one.i)}`, `It began ${this.isPark(one.place) ? "in" : "at"} ${this.words.building(one.place)}`),
+        head: pick(25, `${given(one.i)} and ${given(one.other)} are friends now`, `A new friend for ${given(one.i)}`, `It began ${this.isPark(one.place) ? "in" : "at"} ${this.words.building(one.place)}`, `${given(one.other)} meets ${given(one.i)}`),
         first: tell`${known(one.i)} and ${who(one.other)}, ${about(one.other)}, became friends ${near(one.place)} ${on(one.tick)}.`, faces: [one.i, one.other], scene: this.isPark(one.place) ? "park" : "door",
       }
     })
@@ -347,7 +348,7 @@ class Edition {
     })
     if (found[MEMORY.hungry].length) story("hungry", 80 + size(found[MEMORY.hungry].length), used => {
       const one = best(all(MEMORY.hungry), used)
-      return one && { head: pick(30, "Empty cupboards", "Has anybody got a sandwich?"), first: tell`${known(one.i)} went to bed hungry${found[MEMORY.hungry].length > 1 ? `, and so did ${many(found[MEMORY.hungry].length - 1, "other", "others")}` : ""}.`, faces: [one.i], scene: "door" }
+      return one && { head: pick(30, "Empty cupboards", "Has anybody got a sandwich?", `No dinner for ${given(one.i)}`, "To bed without a bite"), first: tell`${known(one.i)} went to bed hungry${found[MEMORY.hungry].length > 1 ? `, and so did ${many(found[MEMORY.hungry].length - 1, "other", "others")}` : ""}.`, faces: [one.i], scene: "door" }
     })
     this.#visits()
   }
@@ -374,7 +375,7 @@ class Edition {
     const visit = (what, weight, tell) => lists[what].length && story(what, weight + chance(what.length), used => { const one = best(some(lists[what]).map(this.read).filter(({ other }) => !used.has(other)), used); return one && { more: this.#between(one), faces: [one.i, one.other], scene: "door", ...tell(one) } })
     visit("old", 60, one => ({ head: pick(31, `A visitor for ${given(one.other)}`, `Company for ${given(one.other)}`), first: tell`${known(one.i)} went to see ${who(one.other)}, ${about(one.other)}, ${on(one.tick)}.` }))
     visit("young", 60, one => ({ head: pick(32, `${given(one.i)} and ${given(one.other)} under one roof`, `Room for one more at ${this.words.building(one.place)}`), first: tell`${known(one.i)} went to see ${who(one.other)}, ${about(one.other)}, ${on(one.tick)}.` }))
-    visit("evening", 55, one => ({ head: pick(33, "The last doorbell of the day", `Lights on late at ${this.words.building(one.place)}`), first: tell`It was ${clock(one.tick)} already when ${who(one.i)}, ${about(one.i)}, came to see ${who(one.other)}, ${about(one.other)}.` }))
+    visit("evening", 55, one => ({ head: pick(33, "The last doorbell of the day", `Lights on late at ${this.words.building(one.place)}`, `${given(one.other)} has a late visitor`, `At ${clock(one.tick)}, ${given(one.i)} rings the bell`), first: tell`It was ${clock(one.tick)} already when ${who(one.i)}, ${about(one.i)}, came to see ${who(one.other)}, ${about(one.other)}.` }))
     visit("any", 40, one => ({ head: pick(34, `${given(one.i)} drops in on ${given(one.other)}`, `Good company at ${this.words.building(one.place)}`), first: tell`${known(one.i)} went to see ${who(one.other)}, ${about(one.other)}, ${on(one.tick)}.` }))
     if (busy.length) story("busy", 60 + chance(4), used => {
       const one = best(busy, used)
@@ -389,7 +390,7 @@ class Edition {
       const one = best(this.out.map(i => ({ i })), used)
       return one && { head: pick(38, `${given(one.i)} is up before the paper`, "Who’s that at this hour?"), first: tell`${this.out.length === 1 ? "One person was" : `${cap(people(this.out.length))} were`} out in the streets when this paper went to print. ${this.out.length === 1 ? "It" : "One"} was ${who(one.i)}, ${about(one.i)}, ${GOING[p[one.i * P.size + P.doing]]}.`, faces: [one.i], scene: "street" }
     })
-    story("asleep", 10, () => ({ head: this.asleep ? pick(39, "Shh", "Don’t slam the door") : "Everybody is up", first: [`${this.asleep === this.city.count ? "The whole town was" : `${cap(people(this.asleep))} of ${this.city.count.toLocaleString("en")} ${this.asleep === 1 ? "was" : "were"}`} still fast asleep at ${clock(tick)}.`], scene: "night" }))
+    story("asleep", 10, () => ({ head: this.asleep ? pick(39, "Shh", "Don’t slam the door", "Five more minutes") : "Everybody is up", first: [!this.asleep ? `Nobody was still fast asleep at ${clock(tick)}.` : `${this.asleep === this.city.count ? "The whole town was" : `${cap(people(this.asleep))} of ${this.city.count.toLocaleString("en")} ${this.asleep === 1 ? "was" : "were"}`} still fast asleep at ${clock(tick)}.`], scene: "night" }))
     if (this.found.every(list => !list.length)) story("nothing", 45, () => ({ head: `Nothing happened on ${this.yesterday}`, first: [`Nobody in town has anything to tell about ${this.yesterday}. The sun came up this morning all the same, and so did this paper.`], scene: "home" }))
   }
 
@@ -486,5 +487,7 @@ class Edition {
 export function paperName({ seed, city, ways, streets }) {
   let town = ""
   for (const [word] of city.code.matchAll(/\p{L}[\p{L}\p{M}’']*/gu)) if (town.length + word.length < 22) town += ` ${word[0].toUpperCase()}${word.slice(1)}`
+  // A town called “the old mill” has its article already.
+  town = town.replace(/^ The (?=.)/, " ")
   return `The${town || ` ${streets[ways.long.indexOf(Math.max(...ways.long))]}`} ${NAMES[hash(seed, 1000, 0) % NAMES.length]}`
 }

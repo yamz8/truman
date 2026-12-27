@@ -240,16 +240,22 @@ priv fn event_of(events: [Event], p: Person) -> i32 {
     EVENT_NONE
 }
 
-/// Person `i` has just come in at a building. If they came for an event there, this counts them, and they remember it.
+/// Person `i` has just come in at a building. If they came for an event there, they remember it, and it counts them the first time.
 priv fn join_event(mut people: [Person], mut memories: [Memory], mut events: [Event], i: u64, tick: i32) {
     let p: view Person = people[i]
     let kind: i32 = event_of(events, p)
     if kind == EVENT_NONE { return }
     let place: i32 = p.place
-    for e in mut events { if e.state == NOW && e.kind == kind && e.place == place { e.guests += 1 } }
+    let what: i32 = if kind == EVENT_MARKET { MEM_MARKET } else { MEM_FESTIVAL }
+    for e in mut events {
+        if e.state != NOW || e.kind != kind || e.place != place { continue }
+        let been: bool = false
+        for m in memories[i * MEMORIES..(i + 1) * MEMORIES] { if m.what == what && m.place == place && m.tick >= e.starts { been = true } }
+        if !been { e.guests += 1 }
+    }
     let friend: i32 = p.friend
     let together: bool = friend >= 0 && people[friend.to_u64()].place == place && event_of(events, people[friend.to_u64()]) == kind
-    remember(mut memories, i, if kind == EVENT_MARKET { Memory { tick, what: MEM_MARKET, place } } else { Memory { tick, what: MEM_FESTIVAL, place, other: if together { friend } else { -1 } } })
+    remember(mut memories, i, Memory { tick, what, place, other: if together && kind == EVENT_FESTIVAL { friend } else { -1 } })
 }
 
 /// Counts whoever is in a park for the fun of it when a festival begins there.

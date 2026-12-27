@@ -41,6 +41,8 @@ const some = (n, one, more) => `${n} ${n === 1 ? one : more}`
 // A number of minutes, or of hours, as people say it.
 export const minutesLong = n => n < 60 ? some(n, "minute", "minutes") : n === 60 ? "an hour" : n < 120 ? `an hour and ${some(n - 60, "minute", "minutes")}` : n % 60 ? `more than ${Math.floor(n / 60)} hours` : `${n / 60} hours`
 export const hoursLong = n => n < 1 ? "less than an hour" : n === 1 ? "an hour" : n < 24 ? `${n} hours` : n === 24 ? "a whole day" : n < 48 ? "more than a day" : n % 24 ? `more than ${Math.floor(n / 24)} days` : `${n / 24} days`
+// Whether the lamps are on, so that nobody tells of lights in the sunshine.
+export const isDark = tick => { const hour = tick % TICKS_PER_DAY / HOUR; return hour < 6.5 || hour >= 18.5 }
 export function during(tick) {
   const hour = tick % TICKS_PER_DAY / HOUR
   return hour < 5 ? "in the night" : hour < 12 ? "in the morning" : hour < 18 ? "in the afternoon" : hour < 22 ? "in the evening" : "late in the evening"
@@ -91,7 +93,7 @@ export function diary(city, words, i) {
       const all = listed(guests)
       return choose(m, tell`${all} couldn’t get home, and stayed the night.`, tell`Had room for ${all}, who had no way home that night.`, tell`Put up ${all} for the night. The way home was cut.`)
     },
-    [W.homeAgain]: m => choose(m, tell`Home again at last, after ${hoursLong(m.other)}.`, tell`Came home to ${at(m.place)} after ${hoursLong(m.other)}.`, tell`The way home was open again. It had been cut for ${hoursLong(m.other)}.`),
+    [W.homeAgain]: m => choose(m, tell`Home again at last, after ${hoursLong(m.other)}.`, tell`Came home to ${at(m.place)} after ${hoursLong(m.other)}.`, tell`The way home was open again. Back at ${at(m.place)} after ${hoursLong(m.other)}.`),
     [W.visit](m) {
       // They remember the first time of a day and the last. How many there were in between nobody knows.
       let last = m
@@ -122,8 +124,8 @@ export function diary(city, words, i) {
     [W.festival](m) {
       const met = take(m, W.friend, 6 * HOUR, one => one.place === m.place), again = take(m, W.festival, sameDay(m), one => one.place === m.place)
       const was = met ? choose(m, tell`Went to the festival in ${at(m.place)}, and made a friend there: ${X(met.other)}.`, tell`Met ${X(met.other)} at the festival in ${at(m.place)}. They are friends now.`)
-        : m.other >= 0 ? choose(m, tell`Went to the festival in ${at(m.place)}. ${X(m.other)} was there too.`, tell`Saw ${X(m.other)} among the lights, at the festival in ${at(m.place)}.`)
-        : choose(m, tell`Went to the festival in ${at(m.place)}.`, tell`Was there for the music and the lights in ${at(m.place)}.`, tell`An evening at the festival, in ${at(m.place)}.`)
+        : m.other >= 0 ? choose(m, tell`Went to the festival in ${at(m.place)}. ${X(m.other)} was there too.`, tell`Saw ${X(m.other)} among the ${isDark(m.tick) ? "lights" : "crowd"}, at the festival in ${at(m.place)}.`)
+        : choose(m, tell`Went to the festival in ${at(m.place)}.`, tell`Was there for the music${isDark(m.tick) ? " and the lights" : ""} in ${at(m.place)}.`, tell`${{ "in the morning": "A morning", "in the afternoon": "An afternoon", "in the evening": "An evening" }[during(m.tick)] ?? "A late hour"} at the festival, in ${at(m.place)}.`)
       return again ? tell`${was} Went back at ${clock(again.tick)}.` : was
     },
     [W.market]: m => choose(m, tell`Shopped at the market in ${at(m.place)}.`, tell`Went round the stalls in ${at(m.place)}.`, tell`Did the shopping at the market, in ${at(m.place)}.`),
