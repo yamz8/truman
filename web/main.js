@@ -5,7 +5,9 @@ import { Painter } from "./draw.js"
 import { daySky, lightAt } from "./light.js"
 import { DOING, hex, portrait } from "./look.js"
 import { pack, unpack } from "./changes.js"
+import { News } from "./news.js"
 import { Panel } from "./panel.js"
+import { Paper } from "./paper.js"
 import { Pulse } from "./pulse.js"
 import { Tools, TOOLS } from "./tools.js"
 import { wayAhead } from "./ways.js"
@@ -16,7 +18,9 @@ const map = $("map"), camera = new Camera(), still = matchMedia("(prefers-reduce
 const MOST = 200000, FLOOR = 0.34
 // The latest a link can start, in ticks, and how much of a town's life it can catch up with, in ticks for each person.
 const LATEST = 28 * TICKS_PER_DAY, LIVES = 6e8
-let city, words, painter, panel, tools, pulse, wasm
+// Whoever opens the page before noon still finds the morning's paper on the doorstep, in ticks.
+const NOON = 7200
+let city, words, news, painter, panel, paper, tools, pulse, wasm
 let speed = 1, before = 1, last = 0, owed = 0, picked = null, pointer = null, slow = 0, felt = 0
 // What a new town still has to live through: up to which tick, and the changes to make on the way.
 let ahead = null
@@ -58,7 +62,9 @@ function build(until = 390 * 10, plan = []) {
   city?.free()
   city = new City(wasm, code, count)
   words = new Words(city)
+  news = new News(city, words)
   tools.open(city, words)
+  paper.open(city, words)
   // A life too long to wait for loses its first days. What was changed in them is changed at the start.
   until = Math.max(until, plan.at(-1)?.time ?? 0)
   const lost = Math.ceil(Math.max(0, until - Math.min(LATEST, LIVES / count)) / TICKS_PER_DAY) * TICKS_PER_DAY
@@ -75,7 +81,7 @@ function catchUp(ms, show = () => {}) {
   const end = performance.now() + ms, from = city.tick, step = Math.max(5, Math.min(100, Math.floor(1e6 / city.count)))
   while (ahead && performance.now() < end) {
     const next = ahead.plan[0], ticks = Math.min(step, (next?.time ?? ahead.until) - city.tick)
-    if (ticks > 0) city.run(ticks)
+    if (ticks > 0) news.run(ticks)
     else if (next) {
       ahead.plan.shift()
       const made = tools.repeat(next.change, ahead.plan.length < tools.most)
@@ -91,6 +97,8 @@ function busy() {
   wanted()
   link()
   planned()
+  if (news.papers.length && city.tick % TICKS_PER_DAY < NOON) paper.deliver(speed)
+  else paper.open(city, words)
 }
 // Reads the link: at the start, and when somebody pastes another one over it.
 function open() {
@@ -119,8 +127,8 @@ function whereIs(i) {
 const isGone = n => n >= city.buildingCount || city.buildings[n * B.size + B.kind] === KIND.gone
 
 // Opens a person or a building in the panel, or closes it. A building pressed on the map is in
-// view already; one opened from a name or a link is worth going to.
-function pick(sort, number, go = true) {
+// view already; one opened from a name or a link is worth going to. `tab` is what to show of a person.
+function pick(sort, number, go = true, tab = "now") {
   const whole = Number.isInteger(number) && number >= 0, known = whole && (sort === "person" ? number < city.count : sort === "building" && number < city.buildingCount && !isGone(number))
   picked = known ? { sort, number } : null
   if (!picked) {
@@ -133,7 +141,9 @@ function pick(sort, number, go = true) {
     // A phone has room for one of them.
     if (folded()) kit(false)
     const moved = $("panel").contains(document.activeElement)
-    panel.open(city, words, sort, number)
+    panel.open(city, words, sort, number, tab)
+    // The paper stays open beside the panel where there is room for both.
+    if (paper.isOpen && (folded() || innerWidth < BOTH)) paper.shut()
     if (moved) $("shut").focus({ preventScroll: true })
     if (sort === "person") camera.follow(...whereIs(number), 46)
     else if (go || !inSight(...middleOf(number))) { camera.follow(...middleOf(number), 30); camera.stay() }
@@ -161,13 +171,14 @@ function meet() {
 }
 
 // These two are as in style.css: a narrow page has the panel at the bottom, and a folded one has its tools behind a button.
-const narrow = () => innerWidth <= 700, folded = () => narrow() || innerHeight <= 480
+const BOTH = 1040, narrow = () => innerWidth <= 700, folded = () => narrow() || innerHeight <= 480
 // Takes the tools out or puts them away, on a phone. Elsewhere they are always there.
 function kit(out) {
   if ($("tools").classList.contains("open") === out) return
   $("tools").classList.toggle("open", out)
   $("change").setAttribute("aria-expanded", out)
   if (out) {
+    paper.shut()
     pick(null)
     town(false)
   } else tools.take("look")
@@ -191,6 +202,12 @@ function layout(jump) {
     else free.right = $("panel").getBoundingClientRect().left
   }
   style.setProperty("--free", `${Math.round(height - free.bottom)}px`)
+  // The newspaper lies between the clock and the panel, and a new one lands beside the clock, or below it on a phone.
+  const plate = document.querySelector("header").getBoundingClientRect()
+  style.setProperty("--beside", `${Math.round(narrow() ? plate.left : plate.right + 14)}px`)
+  style.setProperty("--under", `${Math.round(narrow() ? plate.bottom + 8 : plate.top)}px`)
+  // Where there is no room for both it lies over the panel.
+  style.setProperty("--right", `${Math.round(width < BOTH ? 14 : width - free.right + 14)}px`)
   camera.resize(width, height, free, jump)
 }
 
@@ -262,7 +279,7 @@ function frame(now) {
     ticks = catchUp(40, about => painter.changed(about, true))
     owed = 0
     if (!ahead) busy()
-  } else if (ticks) city.run(ticks)
+  } else if (ticks && news.run(ticks)) paper.deliver(speed)
   if (ticks) painter.moved(ticks)
   const t1 = performance.now()
   // Nobody can aim a tool at a town that moves along with somebody.
@@ -294,7 +311,7 @@ function hover() {
   }
   const found = under(pointer.x, pointer.y, 9)
   map.classList.toggle("pointing", found !== null)
-  hint(found ? found.sort === "person" ? `${words.person(found.number)}: ${words.doing(found.number).now}` : words.building(found.number) : bridgeAt(...camera.toTown(pointer.x, pointer.y)))
+  hint(found ? found.sort === "person" ? `${words.person(found.number)}: ${words.doing(found.number).now}` : words.building(found.number) : streetAt(...camera.toTown(pointer.x, pointer.y)))
 }
 function hint(text, no = false) {
   $("hint").hidden = !text
@@ -306,9 +323,12 @@ function hint(text, no = false) {
   const low = Math.max(pointer.y + 8, ...corners) + 10, high = Math.min(pointer.y, ...corners) - 40
   $("hint").style.transform = `translate(${Math.max(8, Math.min(innerWidth - w - 8, pointer.x + 14))}px, ${low > camera.free.bottom - 40 ? high : low}px)`
 }
-// Streets have their name on the road. A bridge tells its own when asked.
-function bridgeAt(x, y) {
-  return words.bridges.find((name, s) => { const [x0, y0, x1, y1] = words.ways.span(s); return name && x >= x0 && x < x1 + 1 && y >= y0 && y < y1 + 1 })
+// Streets have their name on the road. A bridge tells its own when asked, and so does a street that nobody can use now.
+function streetAt(x, y) {
+  for (let s = 0; s < city.streetCount; s++) {
+    const [x0, y0, x1, y1] = words.ways.span(s), wrong = words.trouble(s)
+    if ((words.bridges[s] || wrong) && x >= x0 && x < x1 + 1 && y >= y0 && y < y1 + 1) return `${words.street(s)}${wrong && `, ${wrong}`}`
+  }
 }
 const unhover = () => { pointer = null; $("hint").hidden = true; map.classList.remove("pointing") }
 
@@ -332,7 +352,9 @@ function planned() {
 // The town is another one now: so is the link, and whoever is open may have moved or be gone. After an undo it's `all` another one.
 function changed(all) {
   if (picked?.sort === "building" && isGone(picked.number)) pick(null)
-  else if (picked && all) panel.open(city, words, picked.sort, picked.number)
+  else if (picked && all) panel.open(city, words, picked.sort, picked.number, panel.tab)
+  // The papers of days that haven't been yet are gone after an undo.
+  if (all) paper.open(city, words)
   owed = 0
   slow = 0
   link()
@@ -470,11 +492,12 @@ function listen() {
   $("mark-goal").addEventListener("click", () => pick("building", city.people[picked.number * P.size + P.place]))
   for (const b of document.querySelectorAll("[data-speed]")) b.addEventListener("click", () => setSpeed(Number(b.dataset.speed)))
   // After a click with the mouse the keyboard goes back to the map, so that Space pauses instead of pressing the button again.
-  for (const id of ["controls", "tools", "plan"]) $(id).addEventListener("click", e => { if (e.detail && e.target.closest("button")) e.target.closest("button").blur() })
+  for (const id of ["controls", "tools", "plan", "folded", "landed", "news"]) $(id).addEventListener("click", e => { if (e.detail && e.target.closest("button")) document.activeElement.blur() })
 
   // Takes a tool. One that a key took points under the mouse, or at the middle of the map when no mouse is there.
   const take = (id, byKey) => {
     if (ahead) return
+    paper.shut()
     if (folded()) kit(true)
     tools.take(id)
     // From here on the keys are for the map, where Enter uses the tool.
@@ -484,8 +507,8 @@ function listen() {
 
   const step = { ArrowLeft: [1, 0], ArrowRight: [-1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }
   addEventListener("keydown", e => {
-    // Escape gives up the road that was begun, then puts the tool away, then closes the panel.
-    if (e.key === "Escape") return tools.drop() ? again() : tools.inHand ? tools.take("look") : pick(null)
+    // Escape gives up the road that was begun, then puts the tool away, then the paper, unless the keyboard is in the panel, and then closes the panel.
+    if (e.key === "Escape") return tools.drop() ? again() : tools.inHand ? tools.take("look") : !$("panel").contains(e.target) && paper.shut() || pick(null)
     if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "z" && !e.target.matches("input, select")) {
       e.preventDefault()
       if (!ahead) tools.undo()
@@ -501,11 +524,14 @@ function listen() {
     else if (e.key === "-") camera.zoom(1 / 1.5)
     else if (e.key === "0") camera.fit()
     else if (e.key === "m" || e.key === "M") meet()
+    else if (e.key === "n" || e.key === "N") { if (!paper.shut() && !paper.read(true)) note(`The first paper comes out on ${weekday(TICKS_PER_DAY)} at 06:00`) }
+    // A name in a text is no button, but it's pressed like one.
+    else if (e.key === "Enter" && e.target.matches(".name")) e.target.click()
     else if (e.key === "Enter" && tools.inHand && !e.target.matches("button, summary")) {
       if (!pointer) tools.point(camera.middle.x, camera.middle.y, "keys")
       tools.act()
     } else if (TOOLS.some(tool => tool.key === e.key.toLowerCase())) take(TOOLS.find(tool => tool.key === e.key.toLowerCase()).id, true)
-    else if (step[e.key] && !e.target.closest("#panel")) { e.preventDefault(); camera.pan(step[e.key][0] * 130, step[e.key][1] * 130, true) }
+    else if (step[e.key] && !e.target.closest("#panel, #news")) { e.preventDefault(); camera.pan(step[e.key][0] * 130, step[e.key][1] * 130, true) }
   })
   addEventListener("resize", () => layout(true))
   addEventListener("hashchange", open)
@@ -513,7 +539,13 @@ function listen() {
 
 try {
   painter = new Painter(map)
-  panel = new Panel($("panel"), { pick, shut: () => pick(null), follow: toggleFollow })
+  panel = new Panel($("panel"), { pick: (sort, number, tab) => pick(sort, number, true, tab), shut: () => pick(null), follow: toggleFollow })
+  // Whoever the paper writes about is worth opening at their diary.
+  paper = new Paper({ root: $("news"), folded: $("folded"), landed: $("landed"), said: $("landed-said"), pick: (sort, number) => pick(sort, number, true, "diary"), moved: lost => {
+    // An open paper takes the place of the tool in hand, and on a phone of all that is out.
+    if (paper.isOpen) { kit(false); town(false); if (tools.inHand) tools.take("look") }
+    if (lost) map.focus({ preventScroll: true })
+  } })
   pulse = new Pulse($("pulse"))
   tools = new Tools({ camera, painter, calm: still, say: note, update: planned, changed, building: buildingAt })
   const key = tool => tool.key === "Escape" ? "Esc" : tool.key.toUpperCase()

@@ -1,7 +1,8 @@
-// The panel beside the map: who somebody is and what they're up to, or what a building is and who is in it.
-import { B, DO, KIND, P, TICKS_PER_DAY } from "./city.js"
+// The panel beside the map: who somebody is, what they're up to and what they remember, or what a building is and who is in it.
+import { B, DO, KIND, M, MEMORIES, P, TICKS_PER_DAY } from "./city.js"
+import { dayNumber, diary } from "./diary.js"
 import { DOING, hex, portrait } from "./look.js"
-import { clock, KIND_NAME } from "./words.js"
+import { clock, KIND_NAME, weekday } from "./words.js"
 import { isStopped, wayAhead } from "./ways.js"
 
 const LISTED = 40
@@ -13,7 +14,7 @@ export const KIND_ICON = {
   [KIND.cafe]: "M4 8h13v2h1a3.5 3.5 0 0 1 0 7h-1.5A5 5 0 0 1 12 20H9a5 5 0 0 1-5-5zm13 4v3h1a1.5 1.5 0 0 0 0-3zM8 3h2v3H8zm4 0h2v3h-2z", [KIND.school]: "M12 4 1 9l11 5 8-3.6V16h2V9zM5 13.5V17c2 3 12 3 14 0v-3.5l-7 3.2z",
 }
 
-function el(tag, props = {}, ...children) {
+export function el(tag, props = {}, ...children) {
   const made = Object.assign(document.createElement(tag), props)
   made.append(...children)
   return made
@@ -21,6 +22,20 @@ function el(tag, props = {}, ...children) {
 // Writes a text only when it changed, so that nothing is laid out again for no reason.
 const say = (node, text) => { if (node.textContent !== text) node.textContent = text }
 const face = html => el("div", { className: "face", innerHTML: html })
+// The nodes for what `tell` in words.js made: texts, and names to press. A building that is gone has only its name left.
+export const prose = (parts, { buildings: b }) => parts.map(part => {
+  if (!part.sort || part.sort === "building" && b[part.number * B.size + B.kind] === KIND.gone) return part.name ?? part
+  // No button, as that can't go on in the next line.
+  const link = el("span", { className: "name", role: "link", tabIndex: 0 }, part.name)
+  link.dataset.pick = part.sort
+  link.dataset.number = part.number
+  return link
+})
+// Which day an entry of the diary is about, on the day `today`.
+function dayName(tick, today) {
+  const ago = today - dayNumber(tick)
+  return ago === 0 ? "Today" : ago === 1 ? "Yesterday" : ago < 7 ? weekday(tick) : `${weekday(tick)}, ${ago} days ago`
+}
 
 export class Panel {
   // `pick(sort, number)` opens somebody or something, `shut()` closes the panel, `follow()` turns following on or off.
@@ -28,16 +43,28 @@ export class Panel {
     this.root = root
     this.pick = pick
     this.follow = follow
+    // What the panel shows of a person: "now", or their "diary".
+    this.tab = "now"
     root.addEventListener("click", e => {
-      const to = e.target.closest("[data-pick]")
-      if (to) pick(to.dataset.pick, Number(to.dataset.number))
+      const to = e.target.closest("[data-pick]"), tab = e.target.closest("[role=tab]")
+      if (to) pick(to.dataset.pick, Number(to.dataset.number), this.tab)
+      else if (tab) this.#turn(tab.dataset.tab)
       else if (e.target.closest("#shut")) shut()
     })
+    root.addEventListener("keydown", e => {
+      if (e.target.matches("[role=tab]") && ["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) {
+        e.preventDefault()
+        this.#turn(this.tab === "now" ? "diary" : "now")
+        this.nodes.tabs[this.tab].focus({ preventScroll: true })
+      }
+    })
   }
-  open(city, words, sort, number) {
-    Object.assign(this, { city, words, sort, number, face: "" })
+  open(city, words, sort, number, tab = "now") {
+    Object.assign(this, { city, words, sort, number, tab, face: "" })
     this.root.replaceChildren(...(sort === "person" ? this.#person() : this.#building()))
+    this.root.classList.toggle("person", sort === "person")
     this.root.hidden = false
+    if (sort === "person") this.#turn(tab)
     this.root.scrollTop = 0
     this.update(false)
   }
@@ -46,7 +73,11 @@ export class Panel {
     this.sort = null
   }
   update(following) {
-    if (this.sort === "person") this.#updatePerson(following)
+    if (this.sort === "person") {
+      this.#look()
+      if (this.tab === "now") this.#updatePerson(following)
+      else this.#updateDiary()
+    }
     else if (this.sort === "building") this.#updateBuilding()
   }
 
@@ -78,8 +109,51 @@ export class Panel {
     }
     n.ties = el("dl", { className: "ties" })
     n.about = el("p")
-    return [this.#plate(n.face, words.person(i), n.about),
-      el("div", { className: "body" }, el("div", {}, el("p", { className: "now" }, n.dot, n.now), n.why), needs, n.ties, n.follow)]
+    n.diary = el("div", { className: "body diary" })
+    n.pages = { now: el("div", { className: "body" }, el("div", {}, el("p", { className: "now" }, n.dot, n.now), n.why), needs, n.ties, n.follow), diary: n.diary }
+    n.tabs = {}
+    for (const [id, name] of [["now", "Now"], ["diary", "Diary"]]) {
+      n.tabs[id] = el("button", { type: "button", id: `tab-${id}`, role: "tab" }, name)
+      n.tabs[id].dataset.tab = id
+      n.tabs[id].setAttribute("aria-controls", n.pages[id].id = `page-${id}`)
+      n.pages[id].role = "tabpanel"
+      n.pages[id].setAttribute("aria-labelledby", `tab-${id}`)
+    }
+    return [el("div", { className: "top" }, this.#plate(n.face, words.person(i), n.about), el("div", { className: "tabs", role: "tablist" }, ...Object.values(n.tabs))), ...Object.values(n.pages)]
+  }
+  // Turns to what they do now or to their diary.
+  #turn(tab) {
+    this.tab = tab
+    for (const [id, button] of Object.entries(this.nodes.tabs)) {
+      button.ariaSelected = id === tab
+      button.tabIndex = id === tab ? 0 : -1
+      this.nodes.pages[id].hidden = id !== tab
+    }
+    this.root.scrollTop = 0
+    this.update(this.nodes.follow.classList.contains("on"))
+  }
+  // Their face, in a coat of the colour of what they do.
+  #look() {
+    const portrait = this.#portrait(this.number), { nodes: n, words, number: i } = this
+    if (portrait !== this.face) n.face.innerHTML = this.face = portrait
+    say(n.about, `${words.age(i)}, ${words.job(i)}`)
+  }
+  // Tells it all again when there is something new, when another day has begun, or when a building is gone.
+  #updateDiary() {
+    const { city, words, number: i, nodes: n } = this, today = dayNumber(city.tick), size = MEMORIES * M.size, known = `${today} ${city.changes.length} ${city.memories.subarray(i * size, (i + 1) * size).join()}`
+    if (known === n.told) return
+    const entries = diary(city, words, i), first = n.told === undefined, old = new Set(n.entries), keyOf = ({ tick, text }) => `${tick} ${text.map(part => part.name ?? part).join("")}`
+    n.told = known
+    n.entries = entries.map(keyOf)
+    // The focus and what is being read stay where they are when something new comes in above.
+    const links = () => [...n.diary.querySelectorAll(".name")], held = links().indexOf(document.activeElement), fromEnd = links().length - held, { scrollHeight, scrollTop } = this.root
+    const days = Map.groupBy(entries, ({ tick }) => dayNumber(tick))
+    n.diary.replaceChildren(...entries.length ? [...days.values()].map(list => el("section", {}, el("h3", {}, dayName(list[0].tick, today)), el("ol", {}, ...list.map(entry =>
+      el("li", { className: first || old.has(keyOf(entry)) ? "" : "new" }, el("time", {}, clock(entry.tick)), el("p", {}, ...prose(entry.text, city)))))))
+      : [el("p", { className: "blank" }, `Nothing yet. Whatever happens to ${words.given(i)} from now on, you can read here.`)],
+      ...entries.length > 11 ? [el("p", { className: "blank" }, "Nobody remembers everything. The small things go first.")] : [])
+    if (held >= 0) links().at(-fromEnd)?.focus({ preventScroll: true })
+    if (scrollTop > 0) this.root.scrollTop = scrollTop + this.root.scrollHeight - scrollHeight
   }
   // Where they live and work, and with whom. A change to the town can change all of it.
   #tie() {
@@ -97,7 +171,6 @@ export class Panel {
     n.ties.replaceChildren(...rows)
     const buttons = n.ties.querySelectorAll("button")
     if (at >= 0) buttons[Math.min(at, buttons.length - 1)].focus({ preventScroll: true })
-    say(n.about, `${p[k + P.age]}, ${words.job(i)}`)
   }
   #updatePerson(following) {
     const { nodes: n, number: i, city, words } = this, p = city.people, k = i * P.size, { now, why, needs } = words.doing(i), doing = p[k + P.doing]
@@ -106,8 +179,6 @@ export class Panel {
     say(n.why, [why, this.#then()].filter(Boolean).join(" "))
     n.dot.style.setProperty("--c", hex(DOING[doing].color))
     n.dot.style.setProperty("--n", hex(DOING[doing].night))
-    const portrait = this.#portrait(i)
-    if (portrait !== this.face) n.face.innerHTML = this.face = portrait
     for (const [name] of NEEDS) {
       const { label, bar, fill } = n.needs[name], part = Math.round(p[k + P[name]] / 10)
       label.classList.toggle("met", needs.includes(name))
@@ -144,8 +215,8 @@ export class Panel {
       made.name = title
       return made
     }
-    this.nodes = { inside: list("inside"), belong: list(home ? "Lives here" : kind === KIND.school ? "Works or learns here" : "Works here") }
-    return [this.#plate(icon, words.building(number), el("p", {}, about)), el("div", { className: "body" }, this.nodes.inside.root, this.nodes.belong.root)]
+    this.nodes = { notice: el("p", { className: "notice" }), inside: list("inside"), belong: list(home ? "Lives here" : kind === KIND.school ? "Works or learns here" : "Works here") }
+    return [this.#plate(icon, words.building(number), el("p", {}, about)), el("div", { className: "body" }, this.nodes.notice, this.nodes.inside.root, this.nodes.belong.root)]
   }
   #updateBuilding() {
     const { city, number, nodes: n } = this, p = city.people, tie = city.buildings[number * B.size + B.kind] === KIND.home ? P.home : P.work, inside = [], belong = []
@@ -154,7 +225,9 @@ export class Panel {
       if (p[k + P.place] === number && !p[k + P.walking] && inside.length < LISTED) inside.push(i)
       if (p[k + tie] === number && belonging++ < LISTED) belong.push(i)
     }
-    const count = city.buildings[number * B.size + B.inside]
+    const count = city.buildings[number * B.size + B.inside], notice = this.words.notice(number)
+    n.notice.hidden = !notice
+    say(n.notice, notice)
     say(n.inside.title, count ? `${count.toLocaleString("en")} inside now` : "Nobody inside right now")
     this.#fill(n.inside, inside, count)
     n.belong.root.hidden = !belonging

@@ -4,10 +4,15 @@
   --paper: #f7faf6; --ink: #14233f; --soft: #4b5a76; --line: #cfd9e4; --bar: #dfe7ee; --fill: #2f62b8; --low: #c23b2c;
   --sign: "Avenir Next", Avenir, "Century Gothic", "URW Gothic", "Trebuchet MS", "Adwaita Sans", system-ui, sans-serif;
   font: 15px/1.4 "Avenir Next", Avenir, "Segoe UI", "Adwaita Sans", system-ui, sans-serif;
+  /* The newspaper has its own paper and ink, and letters with feet. */
+  --news: #f6f0e2; --print: #211d18; --faded: #6b6255; --rule: #8d8374;
+  --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", "Noto Serif", Georgia, "Liberation Serif", serif;
+  --headline: "Bodoni 72", Didot, "Bodoni MT", "Playfair Display", "Noto Serif Display", "Noto Serif", Georgia, "Liberation Serif", serif;
   color: var(--white); background: #9fbf88;
 }
 /* At night a white panel would be the brightest thing in town. */
-:root[data-night] { --paper: #14254a; --ink: #f1f5fb; --soft: #b3c1da; --line: #324770; --bar: #2a3d66; --fill: #8fb4f5; --low: #ff8d78; }
+:root[data-night] { --paper: #14254a; --ink: #f1f5fb; --soft: #b3c1da; --line: #324770; --bar: #2a3d66; --fill: #8fb4f5; --low: #ff8d78;
+  --news: #26282f; --print: #ede4d1; --faded: #b0a793; --rule: #6d6a65; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; }
@@ -33,11 +38,18 @@ header, #controls, #tools { background: var(--plate); box-shadow: inset 0 0 0 3p
 /* The clock and the tools share the left edge. Where the page is too low for both, they scroll. */
 #side { position: fixed; top: 0; left: 0; width: 250px; max-height: calc(100% - var(--dock, 90px) + 8px); padding: 14px; display: grid; gap: 10px; overflow: hidden auto; scrollbar-width: none; pointer-events: none; }
 #side > * { pointer-events: auto; }
-header { padding: 13px 16px 12px; }
+header { position: relative; padding: 13px 16px 12px; }
 #day { font: 600 14px/1.2 var(--sign); color: var(--pale); min-height: 1.2em; }
 #time { font: 600 42px/1.05 var(--sign); font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
 #sky { position: relative; height: 8px; margin: 8px 0 9px; border-radius: 4px; }
 #sky i { position: absolute; top: -3px; left: 0; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%; background: var(--lamp); border: 2px solid var(--plate); }
+/* The newspaper lies folded in the plate, beside the time. */
+#folded { position: absolute; top: 26px; right: 13px; width: 54px; height: 46px; padding: 4px; background: none; border: 0; border-radius: 4px; }
+#folded:hover { background: #24509b; }
+#folded svg { display: block; width: 100%; height: 100%; fill: #8a8274; }
+#folded .sheet { fill: #f6f0e2; }
+#folded .back { fill: #cfc6b2; }
+#folded.fresh::after { content: ""; position: absolute; top: 2px; right: 1px; width: 13px; height: 13px; border-radius: 50%; background: var(--lamp); border: 2px solid var(--plate); }
 summary { cursor: pointer; white-space: nowrap; font-variant-numeric: tabular-nums; border-radius: 3px; }
 #legend { margin-top: 5px; font-size: 14px; }
 #legend li { display: flex; align-items: center; gap: 8px; font-variant-numeric: tabular-nums; }
@@ -88,7 +100,8 @@ summary { cursor: pointer; white-space: nowrap; font-variant-numeric: tabular-nu
 #more, #change { display: none; }
 
 #panel { position: fixed; top: 14px; right: 14px; width: 330px; max-height: calc(100% - 110px); overflow: auto; background: var(--paper); color: var(--ink); border-radius: 7px; box-shadow: 0 3px 16px rgb(12 25 55 / .4); }
-.plate { position: sticky; top: 0; z-index: 1; display: flex; gap: 12px; align-items: center; padding: 14px 48px 14px 15px; min-height: 92px; background: var(--plate); color: var(--white); box-shadow: inset 0 0 0 3px var(--plate), inset 0 0 0 4.5px var(--white); border-radius: 7px 7px 0 0; }
+.top, #panel > .plate { position: sticky; top: 0; z-index: 1; }
+.plate { position: relative; display: flex; gap: 12px; align-items: center; padding: 14px 48px 14px 15px; min-height: 92px; background: var(--plate); color: var(--white); box-shadow: inset 0 0 0 3px var(--plate), inset 0 0 0 4.5px var(--white); border-radius: 7px 7px 0 0; }
 .plate h2 { font: 600 21px/1.15 var(--sign); overflow-wrap: anywhere; }
 .plate p { color: var(--pale); margin-top: 3px; line-height: 1.3; }
 .face { flex: none; width: 62px; height: 62px; border-radius: 50%; overflow: hidden; background: #bcd3ea; }
@@ -97,7 +110,24 @@ summary { cursor: pointer; white-space: nowrap; font-variant-numeric: tabular-nu
 .face.kind svg { width: 34px; height: 34px; fill: var(--white); }
 #shut { position: absolute; top: 10px; right: 10px; width: 36px; height: 36px; padding: 0; background: none; border: 0; border-radius: 4px; color: var(--white); font-size: 24px; line-height: 1; }
 #shut:hover { background: #24509b; }
+.tabs { display: grid; grid-template-columns: 1fr 1fr; background: var(--paper); border-bottom: 1.5px solid var(--line); }
+.tabs button { min-height: 42px; padding: 3px 0 0; background: none; border: 0; border-bottom: 3px solid transparent; color: var(--soft); }
+.tabs button:hover { color: var(--ink); background: var(--bar); }
+.tabs button[aria-selected=true] { color: var(--ink); font-weight: 600; border-color: var(--fill); }
+.tabs button:focus-visible { outline-offset: -3px; }
 .body { padding: 14px 16px 16px; display: grid; gap: 14px; }
+.body.diary { gap: 16px; }
+.diary h3 { font-size: 15px; font-weight: 600; }
+.diary ol { list-style: none; margin: 0; padding: 0; }
+.diary li { display: grid; grid-template-columns: 3.1em 1fr; gap: 0 6px; margin: 0 -8px; padding: 5px 8px; border-radius: 4px; }
+.diary time { color: var(--soft); font-variant-numeric: tabular-nums; }
+.diary li p { overflow-wrap: anywhere; }
+.diary .new { animation: written 4s ease-out; }
+@keyframes written { from { background: var(--bar); } }
+.blank { color: var(--soft); }
+.name { text-decoration: underline; text-decoration-color: var(--soft); text-underline-offset: 3px; cursor: pointer; border-radius: 2px; }
+.name:hover { text-decoration-color: currentColor; text-decoration-thickness: 2px; }
+.notice { padding: 8px 11px; background: var(--bar); border-radius: 4px; }
 .now { font-size: 17px; font-weight: 600; line-height: 1.3; display: flex; gap: 9px; align-items: baseline; }
 .now .dot { width: 12px; height: 12px; border-color: var(--paper); box-shadow: 0 0 0 1.5px var(--c); }
 :root[data-night] .now .dot { box-shadow: 0 0 0 1.5px var(--n); }
@@ -119,6 +149,67 @@ summary { cursor: pointer; white-space: nowrap; font-variant-numeric: tabular-nu
 .people p { color: var(--soft); }
 .wide { min-height: 40px; padding: 0 14px; background: var(--fill); color: var(--paper); border: 0; border-radius: 4px; font-weight: 600; }
 .wide.on { background: none; color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--soft); }
+
+/* A new newspaper is thrown to the clock, and lies there a while with its headline up. */
+#landed { position: fixed; top: var(--under, 14px); left: var(--beside, 250px); width: 178px; padding: 10px 12px 12px; display: grid; gap: 5px; text-align: left; background: #f6f0e2; color: #211d18; border: 0; border-radius: 1px; box-shadow: 0 2px 0 #cfc6b2, 0 4px 0 #f6f0e2, 0 5px 14px rgb(12 25 55 / .5); transform-origin: 0 40px; transform: translateX(-46px) scale(.24); opacity: 0; visibility: hidden; transition: transform .45s ease-in, opacity .2s .28s, visibility 0s .5s; }
+#landed.there { transform: rotate(-3deg); opacity: 1; visibility: visible; transition: none; animation: thrown .75s cubic-bezier(.2, .75, .35, 1); }
+#landed:hover { background: #fffaf0; }
+#landed b { font: 700 12px/1.2 var(--headline); text-align: center; padding-bottom: 5px; border-bottom: 3px double #8d8374; }
+#landed span { font: 700 17px/1.2 var(--headline); text-wrap: balance; overflow-wrap: break-word; }
+/* The lines nobody can read from here. */
+#landed i { height: 24px; background: repeating-linear-gradient(#a79d8b 0 1.5px, transparent 1.5px 6px); -webkit-mask: linear-gradient(90deg, #000 46%, transparent 0 54%, #000 0); mask: linear-gradient(90deg, #000 46%, transparent 0 54%, #000 0); }
+@keyframes thrown { from { transform: translate(-30vw, 70vh) rotate(-560deg) scale(.5); } 82% { transform: rotate(-1deg) scale(1.05); } }
+
+#news { position: fixed; top: 14px; left: var(--beside, 250px); right: var(--right, 14px); max-width: 900px; max-height: calc(100% - var(--dock, 90px) - 14px); margin: 0 auto; padding: 0 30px 26px; overflow: auto; overscroll-behavior: contain; container-type: inline-size; background: var(--news); color: var(--print); font: 16px/1.45 var(--serif); border-radius: 2px; box-shadow: 0 1px 0 var(--rule), 0 4px 26px rgb(12 25 55 / .55); animation: unfold .22s ease-out; }
+#news:focus { outline: none; }
+@keyframes unfold { from { transform: translateY(-14px) scale(.94) rotate(-1.5deg); opacity: 0; } }
+#news :focus-visible { outline-color: #b9770a; }
+.turns { position: sticky; top: 0; z-index: 1; display: flex; gap: 4px; margin: 0 -22px; padding: 6px 0 0; background: var(--news); font: 14px/1.3 var(--sign); }
+.turns button { min-height: 34px; padding: 0 10px; background: none; border: 0; border-radius: 4px; color: var(--faded); }
+.turns button:hover:enabled { color: var(--print); background: rgb(128 118 100 / .2); }
+.turns button:disabled { visibility: hidden; }
+.turns .away { min-width: 36px; padding: 0; margin-left: auto; font-size: 24px; line-height: 1; }
+#news h2 { font: 700 min(66px, calc(158cqi / var(--long))) / 1.08 var(--headline); text-align: center; letter-spacing: -.01em; margin: 0 0 8px; }
+.folio { display: flex; justify-content: space-between; padding: 4px 2px; border-top: 1px solid var(--rule); border-bottom: 4px double var(--rule); font-size: 14px; }
+.leaf { display: grid; grid-template-columns: 1fr; }
+#news h3 { font: 700 20px/1.18 var(--headline); text-wrap: balance; }
+.lead { padding: 14px 0 16px; }
+#news .lead h3 { font-size: clamp(27px, 5.2cqi, 42px); line-height: 1.08; letter-spacing: -.012em; margin-bottom: 12px; }
+figure { margin: 0 0 10px; }
+.photo { position: relative; aspect-ratio: 5 / 3; overflow: hidden; border: 1px solid var(--rule); background: #ddd; }
+.photo svg { display: block; width: 100%; height: 100%; }
+.photo > svg { filter: grayscale(1) contrast(1.12); }
+/* The dots that a newspaper prints its pictures with, on a paper that isn't white. */
+.photo::after { content: ""; position: absolute; inset: 0; background: radial-gradient(circle at center, rgb(30 24 16 / .55) 26%, transparent 32%) 0 0 / 3px 3px, rgb(246 226 186 / .3); mix-blend-mode: multiply; }
+:root[data-night] .photo { filter: brightness(.82); }
+figcaption { font-size: 14px; font-style: italic; margin-top: 5px; }
+.by { font-size: 14px; color: var(--faded); margin-bottom: 7px; }
+.text { hyphens: auto; }
+.text p + p { text-indent: 1.2em; }
+.text p:first-child::first-letter { font: 700 3.1em/.8 var(--headline); float: left; padding: .06em .08em 0 0; }
+.small { border-top: 1px solid var(--rule); }
+.small article { padding: 13px 0; border-bottom: 1px solid var(--rule); }
+.small h3 { margin-bottom: 5px; }
+.foot { display: grid; gap: 14px; padding-top: 14px; font-size: 15px; }
+.foot h4 { margin: 0 0 6px; font: 600 13px/1.3 var(--sign); color: var(--faded); }
+.foot p + p { margin-top: 5px; }
+.foot dl { display: grid; grid-template-columns: 1fr auto; gap: 1px 14px; }
+.foot dd { font-variant-numeric: tabular-nums; text-align: right; }
+/* The answer stands on its head, as it should. */
+.answer { transform: rotate(180deg); width: fit-content; font-size: 14px; color: var(--faded); }
+@container (min-width: 460px) {
+  .small { display: grid; grid-template-columns: 1fr 1fr; column-gap: 30px; }
+  .foot { grid-template-columns: 1fr 1fr; gap: 16px 30px; }
+}
+@container (min-width: 660px) {
+  .leaf { grid-template-columns: 1fr 232px; column-gap: 34px; }
+  .small { display: block; border: 0; position: relative; }
+  .small::before { content: ""; position: absolute; top: 14px; bottom: 14px; left: -17px; border-left: 1px solid var(--rule); }
+  .small article:last-child { border: 0; }
+  .photo { aspect-ratio: 2; }
+  .text { columns: 2; column-gap: 24px; column-rule: 1px solid var(--rule); }
+  .foot { grid-column: 1 / 3; grid-template-columns: 1fr 1fr 1fr; border-top: 4px double var(--rule); }
+}
 
 #marks { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
 .mark, #mark-person { position: absolute; top: 0; left: 0; will-change: transform; }
@@ -149,11 +240,15 @@ summary { cursor: pointer; white-space: nowrap; font-variant-numeric: tabular-nu
 /* A phone has no room for everything at once: the tools and the town fold away behind buttons. */
 @media (max-width: 700px), (max-height: 480px) {
   #side { display: contents; }
-  header { position: fixed; top: 8px; left: 8px; display: grid; grid-template-columns: auto auto; gap: 0 14px; align-items: center; padding: 10px 14px; }
+  header { position: fixed; top: 8px; left: 8px; max-width: calc(100% - 16px); display: grid; grid-template-columns: auto auto auto; gap: 0 14px; align-items: center; padding: 10px 14px; }
   #day { grid-area: 1 / 1; min-width: 5.6em; }
   #time { grid-area: 2 / 1; font-size: 30px; }
   #sky { grid-area: 1 / 2; margin: 0; width: 150px; }
   #out { grid-area: 2 / 2; }
+  #folded { position: relative; inset: auto; grid-area: 1 / 3 / 3 / 4; margin: -2px -6px -2px -8px; }
+  #news { top: 8px; left: 8px; right: 8px; max-height: calc(100% - var(--below, 130px) - 8px); padding: 0 18px 20px; }
+  .turns { margin: 0 -10px; }
+  .turns button { min-height: 42px; min-width: 42px; }
   #controls { bottom: 8px; padding: 10px; gap: 8px; }
   #controls button, #controls input, #controls select { min-height: 42px; padding: 0 10px; }
   #controls input { font-size: 16px; flex: 1; width: 6em; min-width: 0; }
@@ -198,16 +293,23 @@ summary { cursor: pointer; white-space: nowrap; font-variant-numeric: tabular-nu
   .plate { min-height: 74px; padding: 10px 50px 10px 13px; }
   .plate .face { width: 50px; height: 50px; }
   .plate h2 { font-size: 19px; }
+  /* A short diary would let the tabs slip away from under the finger. */
+  #panel.person { height: 43%; }
+  #landed { width: 230px; }
 }
 /* On its side it is wide but low. */
 @media (min-width: 701px) and (max-height: 480px) {
   header { padding: 7px 12px; }
   #time { font-size: 24px; }
-  #out[open] { grid-column: 1 / 3; grid-row: 3; }
+  #out[open] { grid-column: 1 / 4; grid-row: 3; }
   #panel { top: 8px; right: 8px; max-height: calc(100% - var(--dock, 74px) - 8px); }
   .plate { min-height: 66px; padding: 8px 48px 8px 13px; }
   .plate .face { width: 46px; height: 46px; }
+  /* The news has to begin on the first screen here. */
+  #news h2 { font-size: min(32px, calc(158cqi / var(--long))); margin: -4px 0 4px; }
+  #news .lead h3 { font-size: 28px; margin-bottom: 9px; }
+  .photo { aspect-ratio: 5 / 2; }
 }
 /* No keys to show where there is no keyboard. */
 @media (hover: none) and (pointer: coarse) { #kit kbd { display: none; } }
-@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+@media (prefers-reduced-motion: reduce) { *, ::after { transition: none !important; animation: none !important; } }
