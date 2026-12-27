@@ -184,7 +184,7 @@ pub const EVENT_NONE: i32 = 0
 pub const EVENT_FESTIVAL: i32 = 1
 /// Stalls in the park `place`, from the morning on.
 pub const EVENT_MARKET: i32 = 2
-/// The river rises over its banks and stands on bridges and the streets beside it. `place` is -1.
+/// The river rises over its banks and stands on a bridge or two. `place` is -1.
 pub const EVENT_FLOOD: i32 = 3
 
 pub const TO_COME: i32 = 0
