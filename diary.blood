@@ -1,21 +1,58 @@
 /// What people remember of their lives.
 namespace tinycity
 
-/// How much a memory matters. People forget what matters least first, and of that the oldest.
+/// How much a memory matters. Being cut off, coming home again and moving matter the same: as the older goes first,
+/// nobody ever forgets how it ended and still knows that it began.
 priv fn weight_of(what: i32) -> i32 {
     if what == MEM_NONE { return 0 }
-    if what == MEM_VISIT || what == MEM_MISSED || what == MEM_LATE || what == MEM_HUNGRY || what == MEM_MARKET || what == MEM_TRIED { return 1 }
-    if what == MEM_FESTIVAL || what == MEM_DUTY || what == MEM_HOSTED || what == MEM_TURNED_OUT { return 2 }
+    if what == MEM_VISIT || what == MEM_MISSED || what == MEM_LATE || what == MEM_HUNGRY || what == MEM_MARKET { return 1 }
+    if what == MEM_FESTIVAL || what == MEM_DUTY || what == MEM_HOSTED || what == MEM_TURNED_OUT || what == MEM_TRIED { return 2 }
     3
 }
 
-/// Person `i` will remember this.
+/// How many of the same somebody remembers: the first time and the latest, and of what matters more the one before that too.
+priv fn kept(what: i32) -> u64 { if weight_of(what) == 1 { 2 } else { 3 } }
+
+/// Whether two memories are the same thing on different days: with the same person, or in the same place where that is what matters.
+priv fn is_like(a: Memory, b: Memory) -> bool {
+    if a.what != b.what { return false }
+    if a.what == MEM_VISIT || a.what == MEM_MISSED || a.what == MEM_HOSTED || a.what == MEM_FRIEND { return a.other == b.other }
+    if a.what == MEM_STAYED || a.what == MEM_TRIED { return a.place == b.place }
+    true
+}
+
+/// Person `i` will remember this. In a full diary it takes the place of what matters least, and of that the oldest. But of
+/// many like it the second oldest goes, full or not, so that a week with one friend is not all there is to read.
 pub fn remember(mut memories: [Memory], i: u64, memory: Memory) {
     let slot: u64 = i * MEMORIES
+    let first: u64 = slot
+    let second: u64 = slot
+    let many: u64 = 0
     for at in i * MEMORIES..(i + 1) * MEMORIES {
         let old: Memory = memories[at]
         let least: Memory = memories[slot]
         if weight_of(old.what) < weight_of(least.what) || weight_of(old.what) == weight_of(least.what) && old.tick < least.tick { slot = at }
+        if !is_like(old, memory) { continue }
+        many += 1
+        if many == 1 || old.tick < memories[first].tick {
+            second = first
+            first = at
+        } else if many == 2 || old.tick < memories[second].tick {
+            second = at
+        }
     }
-    memories[slot] = memory
+    memories[if many < kept(memory.what) { slot } else { second }] = memory
+}
+
+/// The tick at which person `i` last remembers something of kind `what`, or -1.
+priv fn last_time(memories: [Memory], i: u64, what: i32) -> i32 {
+    let last: i32 = -1
+    for m in memories[i * MEMORIES..(i + 1) * MEMORIES] { if m.what == what && m.tick > last { last = m.tick } }
+    last
+}
+
+/// The tick at which person `i` could not get home any more, or -1 when they have been home since, or have another.
+priv fn away_since(memories: [Memory], i: u64) -> i32 {
+    let cut: i32 = last_time(memories, i, MEM_CUT_OFF)
+    if last_time(memories, i, MEM_HOME_AGAIN) > cut || last_time(memories, i, MEM_MOVED) > cut { -1 } else { cut }
 }

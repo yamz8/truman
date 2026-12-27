@@ -9,6 +9,10 @@ priv const COUNTER: i32 = 10
 priv const OFFICE: i32 = 20
 priv const STRANGERS: i32 = 300
 priv const OUTDOORS: i32 = 600
+/// Nobody who sleeps at night wakes for good before the first of these or after the second, by the clock, and all have slept for more than the third.
+priv const FIRST_LIGHT: i32 = 4 * HOUR
+priv const LAST_TO_RISE: i32 = 9 * HOUR + HOUR / 2
+priv const SHORT_NIGHT: i32 = 5 * HOUR
 
 /// Where `p` is now, as a door on a street that ways can start from.
 priv fn spot_of(p: Person, buildings: [Building]) -> Building {
@@ -94,6 +98,7 @@ priv fn wait(mut people: [Person], mut memories: [Memory], i: u64, nodes: [Node]
     if !is_way(here, buildings[to.to_u64()], streets, dist, nodes.len()) {
         to = base_of(people, i, streets, buildings, dist, nodes.len())
         people[i].doing = DO_REST
+        if !is_way(here, buildings[people[i].home.to_u64()], streets, dist, nodes.len()) { miss_home(people, mut memories, i, streets, buildings, dist, nodes.len(), tick) }
     }
     if is_way(here, buildings[to.to_u64()], streets, dist, nodes.len()) {
         people[i].until = tick + PATIENCE
@@ -108,6 +113,57 @@ priv fn wait(mut people: [Person], mut memories: [Memory], i: u64, nodes: [Node]
     if out < 0 { return }
     turn_into(mut people[i], out, node, mut streets)
     people[i].ahead = other_end(streets[out.to_u64()], node)
+}
+
+/// Person `i` would go home now, and there is no way. They remember when that began, and not each time they look again.
+priv fn miss_home(people: [Person], mut memories: [Memory], i: u64, streets: [Street], buildings: [Building], dist: [u16], nodes: u64, tick: i32) {
+    if away_since(memories, i) >= 0 { return }
+    let p: view Person = people[i]
+    let other: i32 = barrier(spot_of(p, buildings), buildings[p.home.to_u64()], streets, dist, nodes)
+    remember(mut memories, i, Memory { tick, what: MEM_CUT_OFF, place: if p.walking == 1 { -1 } else { p.place }, other })
+}
+
+/// The closed street that, open, would give the shortest way between two doors, or -1 when it would take more than one.
+priv fn barrier(from: Building, to: Building, streets: [Street], dist: [u16], nodes: u64) -> i32 {
+    let best: i32 = -1
+    let least: i32 = UNREACHABLE
+    for n in 0..streets.len() {
+        let street: Street = streets[n]
+        if is_open(street) { continue }
+        for (near, far) in [(street.a, street.b), (street.b, street.a)] {
+            let way: i32 = best_end(near, from, streets, dist, nodes).1 + street.length + best_end(far, to, streets, dist, nodes).1
+            if way < least {
+                least = way
+                best = n.to_i32()
+            }
+        }
+    }
+    best
+}
+
+/// Person `i` comes in at `home`. If they couldn't for a while, they remember for how long.
+priv fn come_home(mut memories: [Memory], i: u64, home: i32, tick: i32) {
+    let since: i32 = away_since(memories, i)
+    if since < 0 { return }
+    remember(mut memories, i, Memory { tick, what: MEM_HOME_AGAIN, place: home, other: std.num.max((tick - since + HOUR / 2) / HOUR, 1) })
+}
+
+/// Person `i`, away from home, is done with the last thing. If that was the night, as there was no way home, they
+/// remember it, and so does a friend who had them to stay. It was the night when they had no way home some hours
+/// before it ended, and have been resting ever since.
+priv fn get_up(people: [Person], mut memories: [Memory], i: u64, tick: i32) {
+    let p: view Person = people[i]
+    // Who works at night sleeps by day.
+    if p.doing != DO_REST || p.work >= 0 && p.ends < p.starts { return }
+    let clock: i32 = tick % TICKS_PER_DAY
+    if clock < FIRST_LIGHT || clock >= LAST_TO_RISE { return }
+    let since: i32 = away_since(memories, i)
+    if since < 0 || tick - since < SHORT_NIGHT || tick - last_time(memories, i, MEM_STAYED) < 12 * HOUR || tick - last_time(memories, i, MEM_TURNED_OUT) < SHORT_NIGHT { return }
+    let host: i32 = if p.friend >= 0 && people[p.friend.to_u64()].home == p.place { p.friend } else { -1 }
+    remember(mut memories, i, Memory { tick, what: MEM_STAYED, place: p.place, other: host })
+    if host >= 0 && people[host.to_u64()].place == p.place && people[host.to_u64()].walking == 0 {
+        remember(mut memories, host.to_u64(), Memory { tick, what: MEM_HOSTED, place: p.place, other: i.to_i32() })
+    }
 }
 
 /// The street to leave crossing `from` by for the nearest one with a door on it, open or closed, or -1. Over closed bridges only when `climb`.

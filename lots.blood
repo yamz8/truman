@@ -84,6 +84,7 @@ pub fn build(mut tiles: [u8], nodes: [Node], mut streets: [Street], mut building
     let (reason, lot) = find_lot(tiles, nodes, streets, x, y, kind)
     if reason != POSSIBLE { return Outcome { reason } }
     buildings[count] = lot
+    buildings[count].built = tick
     cover(mut tiles, lot, if kind == KIND_PARK { TILE_PARK } else { TILE_LOT })
     let outcome: Outcome = Outcome { number: count.to_i32() }
     welcome(mut people, mut memories, nodes, mut streets, mut buildings[0..count + 1], dist, count, tick, mut outcome)

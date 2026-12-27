@@ -10,7 +10,8 @@ fn drawn(rows: [str]) -> Town {
         streets: Vec.filled(MAX_STREETS, Street {})
         buildings: []
         people: []
-        memories: []
+        // Enough for as many people as any test moves in.
+        memories: Vec.filled(8 * MEMORIES, Memory {})
         events: []
         seed: 1
         next: []

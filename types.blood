@@ -77,7 +77,7 @@ pub struct Street {
 pub fn is_open(street: Street) -> bool { street.open == 1 && street.wet == 0 }
 
 /// A building or a park on its lot, in tiles. Its door is on `street`, `along` units from end `a`.
-/// `inside` counts the people in it now.
+/// `inside` counts the people in it now. `built` is the tick it was put up at, or 0 when it was there from the start.
 @repr(C)
 @derive(Copy, Eq, Show)
 pub struct Building {
@@ -92,6 +92,7 @@ pub struct Building {
     door_x: i32 = 0
     door_y: i32 = 0
     inside: i32 = 0
+    built: i32 = 0
 }
 
 /// One person. `place` is the building they're in, or walking to when `walking` is 1.
@@ -131,7 +132,8 @@ pub struct Person {
 pub const MEMORIES: u64 = 16
 
 /// Something that really happened to a person. `what` says what `place`, a building, and `other` are.
-/// The slots of a person are in no order, and in an empty one `what` is `MEM_NONE`.
+/// The slots of a person are in no order, and in an empty one `what` is `MEM_NONE`. Of the same thing many times over
+/// only the first and the latest are kept, so two memories may have others between them that were forgotten.
 @repr(C)
 @derive(Copy, Eq, Show)
 pub struct Memory {
@@ -150,29 +152,30 @@ pub const MEM_DUTY: i32 = 2
 pub const MEM_IDLE: i32 = 3
 /// Was in `place` when it was cleared away.
 pub const MEM_TURNED_OUT: i32 = 4
-/// Could not get home any more. `place` is where they were, or -1 in the street, and `other` the street that cut the way, or -1.
+/// Wanted to go home, and there was no way any more. `place` is where they were, or -1 in the street, and `other` the closed
+/// or flooded street that would have led home, or -1 when more than one was in the way. Once, until they are home again or have another home.
 pub const MEM_CUT_OFF: i32 = 5
-/// Spent the night at `place`, as there was no way home. `other` is the friend who lives there, or -1.
+/// Spent the night at `place`, as there was no way home. `other` is the friend who lives there, or -1. Written when they get up.
 pub const MEM_STAYED: i32 = 6
 /// Person `other` had no way home and spent the night with them, at `place`.
 pub const MEM_HOSTED: i32 = 7
-/// Came home to `place` again after `other` hours of being cut off.
+/// Came home to `place` again, about `other` hours (1 or more) after they found no way there.
 pub const MEM_HOME_AGAIN: i32 = 8
 /// Spent time with person `other`, their friend, at `place`: a visit to them, or by them.
 pub const MEM_VISIT: i32 = 9
 /// Came to see person `other` at `place`, and nobody was in.
 pub const MEM_MISSED: i32 = 10
-/// Came to `place`, their work or school, `other` minutes late.
+/// Came to `place`, their work or school, `other` minutes late: from 10 minutes to 3 hours.
 pub const MEM_LATE: i32 = 11
-/// Went to `place`, which had not been there long, for the first time.
+/// Went to `place`, a shop, a cafe or a park put up less than a week before, for the first time.
 pub const MEM_TRIED: i32 = 12
-/// Went to bed hungry, or found nothing to eat at `place`.
+/// Went to bed hungry, at `place`.
 pub const MEM_HUNGRY: i32 = 13
 /// Was at the festival in `place`. `other` is a friend who was there too, or -1.
 pub const MEM_FESTIVAL: i32 = 14
 /// Shopped at the market in `place`.
 pub const MEM_MARKET: i32 = 15
-/// Became friends with person `other` at `place`.
+/// Became friends with person `other` at `place`, where both of them had half an hour or longer.
 pub const MEM_FRIEND: i32 = 16
 
 /// What can happen in a town, by itself or because the player calls for it.
