@@ -202,10 +202,11 @@ function layout(jump) {
   }
   style.setProperty("--free", `${Math.round(height - free.bottom)}px`)
   // The newspaper lies between the clock and the panel, and a new one lands beside the clock, or below it on a phone.
-  const clock = document.querySelector("header").getBoundingClientRect()
-  style.setProperty("--beside", `${Math.round(narrow() ? clock.left : clock.right + 14)}px`)
-  style.setProperty("--under", `${Math.round(narrow() ? clock.bottom + 8 : clock.top)}px`)
-  style.setProperty("--right", `${Math.round(width - (narrow() ? width : free.right) + 14)}px`)
+  const plate = document.querySelector("header").getBoundingClientRect()
+  style.setProperty("--beside", `${Math.round(narrow() ? plate.left : plate.right + 14)}px`)
+  style.setProperty("--under", `${Math.round(narrow() ? plate.bottom + 8 : plate.top)}px`)
+  // Where there is no room for both it lies over the panel.
+  style.setProperty("--right", `${Math.round(width < BOTH ? 14 : width - free.right + 14)}px`)
   camera.resize(width, height, free, jump)
 }
 
@@ -490,7 +491,7 @@ function listen() {
   $("mark-goal").addEventListener("click", () => pick("building", city.people[picked.number * P.size + P.place]))
   for (const b of document.querySelectorAll("[data-speed]")) b.addEventListener("click", () => setSpeed(Number(b.dataset.speed)))
   // After a click with the mouse the keyboard goes back to the map, so that Space pauses instead of pressing the button again.
-  for (const id of ["controls", "tools", "plan"]) $(id).addEventListener("click", e => { if (e.detail && e.target.closest("button")) e.target.closest("button").blur() })
+  for (const id of ["controls", "tools", "plan", "folded", "landed", "news"]) $(id).addEventListener("click", e => { if (e.detail && e.target.closest("button")) document.activeElement.blur() })
 
   // Takes a tool. One that a key took points under the mouse, or at the middle of the map when no mouse is there.
   const take = (id, byKey) => {
@@ -503,11 +504,6 @@ function listen() {
   }
   const again = () => { if (pointer) pointer.hover = true; else if (tools.inHand && !matchMedia("(pointer: coarse)").matches) tools.point(camera.middle.x, camera.middle.y, "keys") }
 
-  // Opens the paper. It takes the place of the tool in hand.
-  const read = byKey => {
-    if (tools.inHand) tools.take("look")
-    if (!paper.read(byKey)) note(`The first paper comes out on ${weekday(TICKS_PER_DAY)} at 06:00`)
-  }
   const step = { ArrowLeft: [1, 0], ArrowRight: [-1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }
   addEventListener("keydown", e => {
     // Escape gives up the road that was begun, then puts the tool away, then the paper, unless the keyboard is in the panel, and then closes the panel.
@@ -527,7 +523,7 @@ function listen() {
     else if (e.key === "-") camera.zoom(1 / 1.5)
     else if (e.key === "0") camera.fit()
     else if (e.key === "m" || e.key === "M") meet()
-    else if (e.key === "n" || e.key === "N") { if (!paper.shut()) read(true) }
+    else if (e.key === "n" || e.key === "N") { if (!paper.shut() && !paper.read(true)) note(`The first paper comes out on ${weekday(TICKS_PER_DAY)} at 06:00`) }
     // A name in a text is no button, but it's pressed like one.
     else if (e.key === "Enter" && e.target.matches(".name")) e.target.click()
     else if (e.key === "Enter" && tools.inHand && !e.target.matches("button, summary")) {
@@ -544,7 +540,11 @@ try {
   painter = new Painter(map)
   panel = new Panel($("panel"), { pick: (sort, number, tab) => pick(sort, number, true, tab), shut: () => pick(null), follow: toggleFollow })
   // Whoever the paper writes about is worth opening at their diary.
-  paper = new Paper({ root: $("news"), folded: $("folded"), landed: $("landed"), said: $("landed-said"), pick: (sort, number) => pick(sort, number, true, "diary"), moved: lost => { if (folded()) { kit(false); town(false) } if (lost) map.focus({ preventScroll: true }) } })
+  paper = new Paper({ root: $("news"), folded: $("folded"), landed: $("landed"), said: $("landed-said"), pick: (sort, number) => pick(sort, number, true, "diary"), moved: lost => {
+    // An open paper takes the place of the tool in hand, and on a phone of all that is out.
+    if (paper.isOpen) { kit(false); town(false); if (tools.inHand) tools.take("look") }
+    if (lost) map.focus({ preventScroll: true })
+  } })
   pulse = new Pulse($("pulse"))
   tools = new Tools({ camera, painter, calm: still, say: note, update: planned, changed, building: buildingAt })
   const key = tool => tool.key === "Escape" ? "Esc" : tool.key.toUpperCase()

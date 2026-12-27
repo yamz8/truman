@@ -9,31 +9,32 @@ import { clock, weekday } from "./words.js"
 const LANDED = 14000
 
 export class Paper {
-  // The number in the list of the one that is open, or -1.
-  #open = -1
+  // The one that is open, or null. It may be too old by now to be among those that are kept.
+  #shown = null
   // The tick of the newest one that was read.
   #read = 0
   #away
+  // What had the keyboard before the paper, when that was opened with a key.
+  #before = null
   // `pick(sort, number)` opens somebody or something, and `moved` is called when the paper opens or closes.
   constructor({ root, folded, landed, said, pick, moved }) {
     Object.assign(this, { root, folded, landed, said, pick, moved })
     folded.addEventListener("click", e => this.isOpen ? this.shut() : this.read(!e.detail))
-    landed.addEventListener("click", () => this.read(false))
+    landed.addEventListener("click", e => this.read(!e.detail))
     root.addEventListener("click", e => {
       const to = e.target.closest("[data-pick]"), turn = e.target.closest("[data-turn]")
       if (to) pick(to.dataset.pick, Number(to.dataset.number))
-      else if (turn) this.#show(this.#open + Number(turn.dataset.turn))
+      else if (turn) this.#show(this.#beside(turn))
       else if (e.target.closest(".away")) this.shut()
     })
   }
-  get isOpen() { return this.#open >= 0 }
+  get isOpen() { return this.#shown !== null }
   get papers() { return this.words.news.papers }
   // Another town, or this one at another time: a paper that isn't written yet can't be read.
   open(city, words) {
-    const shown = this.isOpen && this.shown
     Object.assign(this, { city, words })
     this.#read = Math.min(this.#read, city.tick)
-    if (shown && !this.papers.includes(shown)) this.shut()
+    if (this.isOpen && !this.papers.includes(this.#shown)) this.shut()
     this.#put(false)
     this.#fold()
   }
@@ -69,35 +70,35 @@ export class Paper {
     this.#before = focus ? document.activeElement : null
     this.root.hidden = false
     this.#put(false)
-    this.#show(this.papers.length - 1)
+    this.#show(this.papers.at(-1))
     if (focus) this.root.focus({ preventScroll: true })
     this.moved()
     return true
   }
-  #before = null
   shut() {
     if (!this.isOpen) return false
     const had = this.root.contains(document.activeElement)
-    this.#open = -1
+    this.#shown = null
     this.root.hidden = true
     this.root.replaceChildren()
     this.#fold()
-    if (had && this.#before?.isConnected) this.#before.focus({ preventScroll: true })
-    this.moved(had && !this.#before)
+    if (had) this.#before?.focus({ preventScroll: true })
+    this.moved(had && (!this.#before || document.activeElement !== this.#before))
     return true
   }
+  // The paper that a button turns to. After one that isn't kept any more comes the oldest that is.
+  #beside(button) { return this.papers[this.papers.indexOf(this.#shown) + Number(button.dataset.turn)] }
   // The buttons that turn to the paper of the day before or after, as there may be another one by now.
   #turns() {
-    const { papers } = this, at = this.#open = papers.indexOf(this.shown)
     for (const button of this.root.querySelectorAll("[data-turn]")) {
-      const to = papers[at + Number(button.dataset.turn)]
+      const to = this.#beside(button)
       button.disabled = !to
       button.querySelector("span").textContent = to ? weekday(to.tick) : ""
     }
   }
-  #show(at) {
-    const { papers, root, words, city } = this, paper = this.shown = papers[at], { lead, small, numbers, coming, quiz } = paper, held = document.activeElement?.dataset.turn
-    this.#open = at
+  #show(paper) {
+    const { root, words, city } = this, { lead, small, numbers, coming, quiz } = paper, held = document.activeElement?.dataset.turn
+    this.#shown = paper
     this.#read = Math.max(this.#read, paper.tick)
     const write = parts => prose(parts, city), turn = (by, name, sign) => { const made = el("button", { type: "button", ariaLabel: name }, el("span")); made.dataset.turn = by; made.prepend(by < 0 ? sign : ""); made.append(by > 0 ? sign : ""); return made }
     const photo = ({ scene, faces }) => el("div", { className: "photo", innerHTML: picture(scene, words.seed, faces.map(number => ({ number, age: words.age(number) }))) })

@@ -81,5 +81,5 @@ const SCENES = {
 // A picture for the newspaper, as SVG text: up to two people in front of a scene.
 export function picture(scene, seed, people) {
   const wide = people.length > 1 ? 104 : 122, coats = [0x565656, 0x8a8a8a], left = people.length > 1 ? [44, 152] : [89]
-  return `<svg viewBox="0 0 300 180" aria-hidden="true">${SCENES[scene]()}${people.map(({ number, age }, i) => portrait(seed, number, age, coats[i]).replace("<svg ", `<svg x="${left[i]}" y="${182 - wide}" width="${wide}" height="${wide}" `)).join("")}</svg>`
+  return `<svg viewBox="0 0 300 180" preserveAspectRatio="xMidYMax slice" aria-hidden="true">${SCENES[scene]()}${people.map(({ number, age }, i) => portrait(seed, number, age, coats[i]).replace("<svg ", `<svg x="${left[i]}" y="${182 - wide}" width="${wide}" height="${wide}" `)).join("")}</svg>`
 }
