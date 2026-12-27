@@ -10,6 +10,7 @@
 </head>
 <body>
 <canvas id="map" tabindex="0" role="application" aria-label="Map of the town. Arrow keys move it, plus and minus zoom, 0 shows the whole town. With a tool in hand, Enter uses it in the middle of the map."></canvas>
+<canvas id="street-view" aria-hidden="true" hidden></canvas>
 <div id="marks">
   <button type="button" id="mark-home" class="mark" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.5 12 5l8 6.5V20h-5.5v-5h-5v5H4z"/></svg><span></span></button>
   <button type="button" id="mark-goal" class="mark" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h2v1h10l-2.5 4L18 12H8v9H6z"/></svg><span></span></button>
@@ -19,6 +20,7 @@
 <header>
   <h1 class="sr">Truman</h1>
   <p id="day"></p>
+  <p id="weather"></p>
   <p id="time">Truman</p>
   <div id="sky" aria-hidden="true"><i></i></div>
   <button type="button" id="folded" aria-controls="news" aria-expanded="false" hidden><svg viewBox="0 0 44 36" aria-hidden="true"><path class="back" d="M8 3h33v28a3 3 0 0 1-3 3H8z"/><path class="sheet" d="M3 7h33v27H6a3 3 0 0 1-3-3z"/><path d="M7 11h25v4H7zM7 18h11v9H7zM21 18h11v2H21zM21 21.500h11v2H21zM21 25h11v2H21zM7 29.500h25v1.500H7z"/></svg></button>
@@ -26,14 +28,20 @@
     <summary id="count">Building the town</summary>
     <ul id="legend"></ul>
   </details>
+  <div id="reading">
+    <button type="button" id="tomorrow" title="Advance to the next newspaper at 06:00 (T)">Tomorrow’s paper</button>
+    <button type="button" id="shelf" title="Events, sound, bookmarks, saves and sharing (B)" aria-haspopup="dialog">Town book</button>
+  </div>
+  <button id="outing" type="button" hidden></button>
 </header>
 <section id="tools" aria-labelledby="tools-name">
   <h2 id="tools-name">Change the town</h2>
   <div id="kit"></div>
+  <button id="affected" type="button" hidden></button>
   <dl id="pulse" aria-label="How the town is doing"></dl>
 </section>
 </div>
-<section id="panel" aria-labelledby="panel-name" hidden></section>
+<section tabindex="-1" id="panel" aria-labelledby="panel-name" hidden></section>
 <button type="button" id="landed" tabindex="-1" aria-hidden="true"></button>
 <p id="landed-said" class="sr" role="status"></p>
 <section id="news" role="dialog" aria-labelledby="news-name" tabindex="-1" hidden></section>
@@ -62,6 +70,53 @@
     </div>
   </div>
 </form>
+<div id="journey" hidden>
+  <span role="status" id="destination"></span>
+  <progress id="progress" aria-label="Time travelled"></progress>
+  <button id="stop" type="button">Stop here</button>
+</div>
+<dialog id="book" aria-labelledby="book-title">
+  <div class="book-title"><h2 id="book-title">Town book</h2><button type="button" id="leave" aria-label="Close town book">×</button></div>
+  <nav aria-label="Town book">
+    <button data-sheet="today">Today</button>
+    <button data-sheet="saved">Saved</button>
+    <button data-sheet="share">Share</button>
+  </nav>
+  <section id="today">
+    <h3 id="today-name"></h3>
+    <p id="forecast"></p>
+    <div id="events"></div>
+    <h3>Getting around</h3>
+    <p id="buses"></p>
+    <p id="business"></p>
+    <button type="button" id="sound" aria-pressed="false">Sound off</button>
+  </section>
+  <section id="saved" hidden>
+    <h3>Bookmarked residents</h3>
+    <div id="favorites"></div>
+    <h3>Save this moment</h3>
+    <form id="save"><input id="save-name" maxlength="48" aria-label="Save name" placeholder="Name this save" required><button>Save</button></form>
+    <p>Saved in this browser. Export a replay to take it with you.</p>
+    <div id="saves"></div>
+    <button id="export">Export replay</button>
+    <button id="import">Open replay</button>
+    <input id="file" type="file" accept=".txt,text/plain" hidden>
+  </section>
+  <section id="share" hidden>
+    <canvas id="preview" width="960" height="600" role="img"></canvas>
+    <p>Share this moment, including the resident or newspaper you have open.</p>
+    <input id="short" readonly aria-label="Story link">
+    <button id="copy-story">Copy story link</button>
+    <button id="postcard">Save picture</button>
+  </section>
+  <p id="book-message" role="status"></p>
+</dialog>
+<dialog id="problem" aria-labelledby="problem-title">
+  <h2 id="problem-title">Couldn’t open this town</h2>
+  <p id="reason"></p>
+  <button id="original">Save original replay</button>
+  <button id="return">Continue</button>
+</dialog>
 <p id="hint" aria-hidden="true" hidden></p>
 <div id="plan" hidden>
   <p id="plan-text" role="status"></p>

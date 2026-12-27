@@ -1,6 +1,6 @@
 // Changes to the town: making one, what it did, and all of them written small in a link.
 // A change is a list, as `city.changes` holds them: what to do, then the numbers for it.
-import { B, E, EVENT, KIND, MAP, P, S, STATE } from "./city.js"
+import { B, E, EVENT, KIND, MAP, MAX, P, S, STATE } from "./city.js"
 import { clock } from "./words.js"
 
 export const EVENT_NAME = { [EVENT.festival]: "festival", [EVENT.market]: "market", [EVENT.flood]: "flood" }
@@ -12,23 +12,38 @@ const BUILD = { h: KIND.home, w: KIND.work, s: KIND.shop, f: KIND.cafe, l: KIND.
 const OTHER = { c: "close", o: "open", x: "clear", r: "road", e: "event" }
 const letterOf = (letters, what) => Object.keys(letters).find(letter => letters[letter] === what)
 const tile = (x, y) => (y * MAP.w + x).toString(36)
-// No link needs more changes than this.
-const MOST = 1000
+// Never let a town outgrow its link. On reading, reject the whole list instead of losing its tail.
+export const MAX_CHANGES = 10000
+export const FULL = "This town has reached the limit of 10,000 changes."
 const untile = n => [n % MAP.w, Math.floor(n / MAP.w)]
 
 export function pack({ changes, times }) {
+  if (changes.length > MAX_CHANGES) throw new Error(FULL)
   return changes.map(([sort, ...at], i) => (sort === "build" ? letterOf(BUILD, at[2]) + tile(at[0], at[1])
     : letterOf(OTHER, sort) + (sort === "road" ? `${tile(at[0], at[1])}-${tile(at[2], at[3])}` : sort === "event" ? `${at[0].toString(36)}-${(at[1] + 1).toString(36)}` : at[0].toString(36))) + (times[i] > (times[i - 1] ?? 0) ? `_${(times[i] - (times[i - 1] ?? 0)).toString(36)}` : "")).join(".")
 }
-// Gives each change and the tick to make it at. Leaves out whatever it can't read. `make` turns down what this town can't do.
+// A missing change would invalidate every time and possibly every building number that follows it.
 export function unpack(text) {
+  if (!text) return []
+  const list = text.split(".", MAX_CHANGES + 1)
+  if (list.length > MAX_CHANGES) throw new Error(FULL)
   let time = 0
-  return text.split(".", MOST).flatMap(one => {
-    const [, letter, first, second, later = "0"] = /^([a-z])([0-9a-z]{1,4})(?:-([0-9a-z]{1,4}))?(?:_([0-9a-z]{1,5}))?$/.exec(one) ?? [], n = parseInt(first, 36), road = OTHER[letter] === "road", event = OTHER[letter] === "event"
-    if (!letter || (road || event) !== (second !== undefined) || !(letter in BUILD || letter in OTHER)) return []
+  return list.map((one, i) => {
+    const [, letter, first, second, later = "0"] = /^([a-z])([0-9a-z]{1,4})(?:-([0-9a-z]{1,4}))?(?:_([0-9a-z]{1,6}))?$/.exec(one) ?? []
+    const n = parseInt(first, 36), end = parseInt(second, 36), road = OTHER[letter] === "road", event = OTHER[letter] === "event"
+    const invalid = () => { throw new Error(`Change ${i + 1} in this link is invalid.`) }
+    if (!letter || (road || event) !== (second !== undefined) || !(letter in BUILD || letter in OTHER)) invalid()
     time += parseInt(later, 36)
-    const change = letter in BUILD ? ["build", ...untile(n), BUILD[letter]] : road ? ["road", ...untile(n), ...untile(parseInt(second, 36))] : event ? ["event", n, parseInt(second, 36) - 1] : [OTHER[letter], n]
-    return [{ time, change }]
+    if (road || letter in BUILD) {
+      if (n >= MAP.w * MAP.h || road && end >= MAP.w * MAP.h) invalid()
+      return { time, change: road ? ["road", ...untile(n), ...untile(end)] : ["build", ...untile(n), BUILD[letter]] }
+    }
+    if (event) {
+      if (!EVENT_NAME[n] || (n === EVENT.flood) !== (end === 0) || end > MAX.buildings) invalid()
+      return { time, change: ["event", n, end - 1] }
+    }
+    if (n >= (letter === "x" ? MAX.buildings : MAX.streets)) invalid()
+    return { time, change: [OTHER[letter], n] }
   })
 }
 
@@ -88,8 +103,8 @@ function did([sort, ...at], { outcome: { number }, about, named }, city, words) 
 export function told(change, made, city, words, before, after) {
   const [sort] = change, short = did(change, made, city, words), { moved, duties, regulars } = made.outcome, cut = after.cutOff - before.cutOff, longer = after.commute - before.commute
   if (sort === "event") {
-    // It is the one of its kind that isn't over yet.
-    const all = city.events, k = Array.from({ length: all.length / E.size }, (_, i) => i * E.size).find(k => all[k + E.kind] === change[1] && all[k + E.place] === change[2] && all[k + E.state] !== STATE.over)
+    // A park can have a second event scheduled for a later day.
+    const all = city.events, k = Array.from({ length: all.length / E.size }, (_, i) => i * E.size).find(k => all[k + E.kind] === change[1] && all[k + E.place] === change[2] && all[k + E.told] === city.tick && all[k + E.state] !== STATE.over)
     return { short, text: change[1] === EVENT.flood ? "The river is rising." : `${short[0].toUpperCase()}${short.slice(1)}.${k === undefined ? "" : ` It starts at ${clock(all[k + E.starts])}.`}` }
   }
   const kind = made.about < 0 ? -1 : words.plots[made.about].kind, have = (place, n = regulars) => n && `${many(n, "person has", "people have")} ${place}.`

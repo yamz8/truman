@@ -1,5 +1,5 @@
 // Draws a city with WebGL2: the town as it was laid out once, and the light and the people anew every frame.
-import { B, E, EVENT, KIND, MAP, P, S, seedOf, STATE } from "./city.js"
+import { B, E, EVENT, KIND, MAP, P, S, STATE, TICKS_PER_DAY } from "./city.js"
 import { CLIMB, fireworks, grown, keepOut, LIGHT, MANY_SPARKS } from "./fair.js"
 import { hash } from "./words.js"
 import { lightAt } from "./light.js"
@@ -129,7 +129,7 @@ export class Painter {
     const gl = this.canvas.getContext("webgl2", { alpha: false, antialias: false, depth: false, stencil: false, powerPreference: "low-power" })
     if (!gl) throw new Error("This browser can’t draw the city: it needs WebGL 2.")
     this.programs = Object.fromEntries(Object.entries(SHADERS).map(([name, [vertex, fragment]]) => [name, program(gl, name, vertex, fragment)]))
-    this.frame = new Float32Array(40)
+    this.frame = new Float32Array(44)
     this.frameBuffer = gl.createBuffer()
     this.stripBuffer = gl.createBuffer()
     for (const buffer of [this.stripBuffer, this.frameBuffer]) {
@@ -175,7 +175,7 @@ export class Painter {
     this.names = null
     this.lettered = []
     this.#letter()
-    const seed = seedOf(city.code), town = this.town = layOut(city, seed, words, this.lettered)
+    const seed = city.seed, town = this.town = layOut(city, seed, words, this.lettered)
     this.#moving = []
     this.#puffs = []
     this.#fairs.clear()
@@ -198,15 +198,15 @@ export class Painter {
     this.#aside = new Float32Array(count * 2)
     this.lane = new Float32Array(count)
     this.looks = new Uint32Array(count)
+    this.#faces()
     this.ids = new Int32Array(count)
     this.packed = new ArrayBuffer(count * 12)
     this.floats = new Float32Array(this.packed)
     this.words32 = new Uint32Array(this.packed)
     for (let i = 0, k = 0; i < count; i++, k += P.size) {
-      const look = lookOf(seed, i, p[k + P.age]), place = p[k + P.place]
+      const place = p[k + P.place]
       // Most keep to the pavement on their right, and a crowd fills the road as well.
       this.lane[i] = MAP.unit * (0.36 - 0.24 * (hash(seed, 12, i) / 2 ** 32) ** (count > 5000 ? 1 : 2.5))
-      this.looks[i] = (look.hair * SKIN.length + look.skin | (p[k + P.age] < 18 ? 128 : 0)) << 24 >>> 0
       this.#from[i * 2] = this.#to[i * 2] = p[k]
       this.#from[i * 2 + 1] = this.#to[i * 2 + 1] = p[k + 1]
       this.#aside[i * 2] = town.entries[place * 2] + this.#apart(i)
@@ -583,8 +583,18 @@ export class Painter {
     this.#layer("plan", new Float32Array(areas.flatMap(({ area, rim, fill, round = 0.15 }) => [...area, rim, round, PATCH.plan, fill])), 2)
   }
 
+  // Birthdays can change both hair and height.
+  #faces() {
+    const { count, seed, people } = this.city
+    for (let i = 0; i < count; i++) {
+      const age = people[i * P.size + P.age], look = lookOf(seed, i, age)
+      this.looks[i] = (look.hair * SKIN.length + look.skin | (age < 18 ? 128 : 0)) << 24 >>> 0
+    }
+  }
   // The city moved on by `ticks`. Drawing goes from where people were to where they are.
   moved(ticks) {
+    const last = this.city.tick - 1
+    if (last >= TICKS_PER_DAY && last % TICKS_PER_DAY < ticks) this.#faces()
     const p = this.city.people, from = this.#to, to = this.#from
     for (let i = 0, k = 0; i < to.length; i += 2, k += P.size) { to[i] = p[k]; to[i + 1] = p[k + 1] }
     this.#from = from
@@ -719,7 +729,7 @@ export class Painter {
   }
 
   // Draws the city as `camera` sees it, `part` of the way through the last tick. `seconds` moves the water.
-  draw(camera, part, seconds, density) {
+  draw(camera, part, seconds, density, sky) {
     const { gl, canvas, city, frame } = this
     if (this.lost) return
     const width = Math.round(camera.width * density), height = Math.round(camera.height * density), scale = camera.scale * density
@@ -729,7 +739,7 @@ export class Painter {
     this.#happen(now)
     // What moves at a fair goes by the ticks, at the same pace whatever the speed.
     const time = city.tick - 1 + part, beat = time / (this.#pace.times || 1) % 36000, burst = this.#celebrate(time), wet = this.#wet.size > 0
-    const light = lightAt(city.tick, this.#level), corners = [[0, 0], [camera.width, camera.height]].map(([x, y]) => camera.toTown(x, y)), margin = 1 + 20 / scale
+    const light = lightAt(city.tick, Math.max(sky.gloom, this.#level)), corners = [[0, 0], [camera.width, camera.height]].map(([x, y]) => camera.toTown(x, y)), margin = 1 + 20 / scale
     this.#gather(part, [Math.min(corners[0][0], corners[1][0]) - margin, Math.min(corners[0][1], corners[1][1]) - margin, Math.max(corners[0][0], corners[1][0]) + margin, Math.max(corners[0][1], corners[1][1]) + margin], beat)
 
     const [a, b, c, d] = camera.turn, kx = 2 * scale / width, ky = -2 * scale / height, { lean } = camera
@@ -739,6 +749,7 @@ export class Painter {
     frame.set([...view, lean, 0.999 - deep, deep, 1 / scale, ...light.sky, light.lamps, ...light.sun, seconds % 5000, ...light.toSun, density,
       ...light.cast, dot * Math.min(1.7, Math.max(1, scale / 14 / density) ** 0.5), light.lamps,
       this.#level, this.#level || wet ? 1 : 0, Math.max(this.#level, wet ? 0.5 : 0), calm.matches ? 0 : beat, ...burst])
+    frame[40] = sky.season
     gl.bufferSubData(gl.UNIFORM_BUFFER, 0, frame)
 
     const query = this.measure && this.timer && !this.query ? gl.createQuery() : null

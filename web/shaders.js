@@ -22,6 +22,7 @@ layout(std140) uniform Frame {
   vec4 tide;       // how high the river stands from 0 to 1, whether it stands anywhere, how brown it is, and the beat that guests move to
   vec4 burst;      // the firework that lights the roofs: the tile under it and one over how far it reaches, squared
   vec4 fire;       // the light it gives
+  vec4 weather;    // the season, starting with spring
 };
 uniform sampler2D field, glow, grain, litNow, names, drowned, stream;
 const vec2 TOWN = vec2(${MAP.w}., ${MAP.h}.), SPAN = vec2(${FIELD.w / TEXELS}., ${FIELD.h / TEXELS}.);
@@ -112,6 +113,9 @@ void main() {
   float away = max(out2.x, out2.y);
   if (away > .5) c = mix(c, country(at, c), smoothstep(.8, 2.2, away + fine));
   c = mix(c, vec3(.46, .64, .44), f.a * .62);
+  if (weather.x == 1.) c *= vec3(.92, .98, .87);
+  if (weather.x == 2.) c *= vec3(1.13, .92, .74);
+  if (weather.x == 3.) c = mix(c, vec3(.92, .95, .98), .7 + broad * .22);
   vec3 light = lightAt(at);
   // The bank: sand, then a pale line where the water laps at it.
   float wet = (f.r - .5) * 1.55;
@@ -439,6 +443,8 @@ void main() {
     } else if (look.x == 1.) c *= .74 + .22 * bright + .2 * smoothstep(.75, .1, r) + .1 * sin(turn * 11. + look.y * 100.) * r;
     else c = mix(c, vec3(1., .98, .93), step(.5, fract(turn / 1.5708 + look.y)) * .85) * (.86 + .2 * bright) * (1. - .2 * smoothstep(.1, .04, r));
   }
+  if (look.x == 0. && weather.x == 2.) c = mix(c, vec3(.88,.31,.1) + vec3(.03,.32,.05) * fract(look.y * 15.), .75) * (.91 + .16 * bright);
+  if (look.x <= 1. && weather.x == 3.) c = mix(c, vec3(.91,.94,.97), .35 + .38 * high);
   color = vec4(c * light * alpha, alpha);
 }`]
 

@@ -1,8 +1,8 @@
 // The tools that change the town: which one is in hand, what it would do where it points, and doing it.
 import { B, E, EVENT, KIND, MAP, N, P, REASON, S, STATE, TILE } from "./city.js"
-import { EVENT_NAME, make, people, told } from "./changes.js"
+import { EVENT_NAME, FULL, MAX_CHANGES, make, people, told } from "./changes.js"
 import { KIND_ICON } from "./panel.js"
-import { clock, KIND_NAME, weekday } from "./words.js"
+import { clock, dayOf, KIND_NAME, weekday } from "./words.js"
 
 const built = (kind, id, key, name, about, how) => ({ id, kind, key, name, about, how: `Press where ${how} should stand.`, icon: KIND_ICON[kind] })
 // `key` is the key that takes a tool, and Escape puts it away again.
@@ -55,7 +55,7 @@ export class Tools {
   }
   // Another town: nothing is in hand, and nothing to undo.
   open(city, words) {
-    Object.assign(this, { city, words, history: [], most: Math.max(3, Math.min(60, Math.floor(MEMORY / (city.count * 360 + 500000)))) })
+    Object.assign(this, { city, words, history: [], most: Math.max(1, Math.min(60, Math.floor(MEMORY / (city.count * 380 + 500000)))) })
     this.#effect = null
     this.take("look")
   }
@@ -143,7 +143,9 @@ export class Tools {
     else if (plan.text) this.say(plan.text)
   }
   make(change) {
-    const { city, words, at } = this, before = city.pulse(), made = this.repeat(change, true)
+    const { city, words, at } = this
+    if (city.changes.length >= MAX_CHANGES) return this.say(FULL)
+    const previous = this.beforeChange?.(change), before = city.pulse(), made = this.repeat(change, true)
     if (!made || made.outcome.reason) return this.say(made ? WHY[made.outcome.reason] : "That can’t be done any more")
     const after = city.pulse(), { text } = told(change, made, city, words, before, after)
     this.#effect = { before, after, until: city.tick + HOUR }
@@ -154,7 +156,7 @@ export class Tools {
     if (at?.by === "keys" || at?.by === "mouse" && this.tool.id === "close") this.point(at.sx, at.sy, at.by)
     else if (at) this.#still = [at.sx, at.sy]
     this.#last = performance.now()
-    this.changed()
+    this.changed(false, previous)
     this.say(text)
   }
   // Makes a change without a word, as for a link. With `keep` it can be undone.
@@ -253,13 +255,12 @@ export class Tools {
 
   // An event where it points: a flood on the river, any other in the park there.
   #calling(x, y, reach, event) {
-    const { city, words } = this, all = city.events, about = city.changes.length
-    let on = false
-    for (let k = 0; k < all.length; k += E.size) if (all[k + E.kind] === event && (all[k + E.state] === STATE.now || all[k + E.state] === STATE.toCome && all[k + E.told] <= city.tick)) on = true
+    const { city, words } = this
     if (event === EVENT.flood) {
       const tx = Math.floor(x), ty = Math.floor(y), at = this.#tileAt(tx, ty)
       if (at !== TILE.water && at !== TILE.bridge) return null
-      return { key: `flood ${tx} ${ty} ${on} ${about}`, areas: [{ area: [tx, ty, tx + 1, ty + 1], ...on ? NO : YES, round: 1 }], ...on ? { text: "There is a flood already, or there soon will be" } : { change: ["event", event, -1], verb: "Flood", text: "Let the river rise" } }
+      const reason = city.canCallEvent(event), text = reason ? this.#busy(event, -1) : "Let the river rise"
+      return { key: `flood ${tx} ${ty} ${text}`, text, areas: [{ area: [tx, ty, tx + 1, ty + 1], ...reason ? NO : YES, round: 1 }], ...reason ? {} : { change: ["event", event, -1], verb: "Flood" } }
     }
     let n = -1, least = Math.max(0.5, reach)
     for (let i = 0; i < city.buildingCount; i++) {
@@ -268,8 +269,23 @@ export class Tools {
       if (far < least) { least = far; n = i }
     }
     if (n < 0) return null
-    const name = EVENT_NAME[event]
-    return { key: `${name} ${n} ${on} ${about}`, areas: [{ area: this.#lot(n), ...on ? NO : YES, round: 0.25 }], ...on ? { text: `There is a ${name} already, or there soon will be` } : { change: ["event", event, n], verb: "Call", text: `A ${name} in ${words.building(n)}` } }
+    const reason = city.canCallEvent(event, n), starts = city.eventStart(event)
+    const text = reason ? this.#busy(event, n) : `A ${EVENT_NAME[event]} in ${words.building(n)} ${dayOf(starts, city.tick)} at ${clock(starts)}`
+    return { key: `${event} ${n} ${text}`, text, areas: [{ area: this.#lot(n), ...reason ? NO : YES, round: 0.25 }], ...reason ? {} : { change: ["event", event, n], verb: "Call" } }
+  }
+  // When the timetable is full, point to the next event the player can see.
+  #busy(kind, place) {
+    const { events: all, tick } = this.city
+    let next = -1
+    for (let k = 0; k < all.length; k += E.size) {
+      if (!all[k + E.kind] || all[k + E.state] === STATE.over || all[k + E.told] > tick) continue
+      if (all[k + E.kind] !== kind && all[k + E.place] !== place) continue
+      if (next < 0 || all[k + E.starts] < all[next + E.starts]) next = k
+    }
+    if (next < 0) return WHY[REASON.notNow]
+    const where = all[next + E.place], name = where < 0 ? "flood" : `${EVENT_NAME[all[next + E.kind]]} in ${this.words.building(where)}`
+    const start = all[next + E.starts], end = all[next + E.ends]
+    return `There’s a ${name} ${start <= tick ? "until " + clock(end) : dayOf(start, tick) + " at " + clock(start)}`
   }
 
   // The tile of street nearest to a spot, but no bridge: nothing can start on one.
