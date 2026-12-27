@@ -10,13 +10,17 @@ trap 'rm -rf "$shots"' EXIT
 
 take() {
   local name=$1 link=$2
-  omarchy agent look page "http://127.0.0.1:8361/#$link" --size 1400x900 --after 4000 --out "$shots/$name.png"
+  shift 2
+  omarchy agent look page "http://127.0.0.1:8361/#$link" --size 1400x900 --after 4000 --out "$shots/$name.png" "$@"
   magick "$shots/$name.png" -resize 1200x -quality 82 "pictures/$name.webp"
 }
 
 take morning "code=omarchy&people=10000&skip=4650"
 take person "code=omarchy&people=1000&skip=19050&person=151"
 take night "code=rotterdam&people=10000&skip=12500"
+# A festival called on Tuesday evening, and the newspaper of the morning after.
+take festival "code=lisbon&people=5000&changes=e1-2p_k28&skip=27300&building=96"
+take newspaper "code=lisbon&people=5000&changes=e1-2p_k28&skip=32500" --keys "+3000 n"
 # Every bridge closes at 17:30 on Monday, and this is that night.
-take cut-off "code=tiny-city&people=2000&changes=c9_83o.c3l.c6p&skip=15000&person=$(node bin/stranded.mjs)"
+take cut-off "$(node bin/stranded.mjs)"
 ls -l pictures

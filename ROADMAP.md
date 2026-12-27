@@ -13,7 +13,6 @@ What Truman can do, what comes next, and what isn't right yet. Nothing here has 
 
 - Try it on more phones and browsers, and with a screen reader.
 - Short links to a town, each with a picture of that town.
-- Pictures of a festival and of the newspaper in the README.
 
 ## Not right yet
 

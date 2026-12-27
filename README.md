@@ -8,7 +8,7 @@ Every dot is a person. They have a home, a family, a friend, and a job or a scho
 
 Click anybody to get to know them.
 
-![A child on the way to school, with a panel that shows who they are and how they're doing](pictures/person.webp)
+![A child at school, with a panel that shows who they are and how they're doing](pictures/person.webp)
 
 At night the lamps come on, and most of the town goes home.
 
@@ -18,7 +18,11 @@ At night the lamps come on, and most of the town goes home.
 
 Everybody remembers their life, and you can read it in their diary: who they met, where they went, and the night they couldn't get home. A newspaper comes out every morning at six. It only tells what really happened, and a click on a name in it opens that person's diary.
 
+![The town's newspaper, with a story about two people who became friends at a festival](pictures/newspaper.webp)
+
 There is a festival now and then, a market every week, and sometimes the river rises over the bridges. You can call for each of them yourself.
+
+![A festival in a park at night, with strings of lights and hundreds of guests](pictures/festival.webp)
 
 ## Change it and see who it touches
 
@@ -65,3 +69,7 @@ The town is simulated in Blood, compiled to WebAssembly, and drawn by plain Java
 The simulation uses only whole numbers and a random number generator of its own, which is why the same code gives the same town everywhere. Every person looks up their way at each crossing, and crowded streets slow them down.
 
 `blood test` tests the town, and `node bin/check.mjs` tests the compiled program and prints how fast it is. [AGENTS.md](AGENTS.md) says which file does what, and the rules they keep.
+
+## License
+
+[MIT](LICENSE)
