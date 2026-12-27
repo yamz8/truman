@@ -2,7 +2,7 @@
 // at that very tick. It tells only what people remember, what was changed and what can be counted. Which words it uses
 // follows from the town and from the number of the paper.
 import { B, DO, E, EVENT, KIND, M, MAP, MEMORIES, MEMORY, P, S, STATE, TICKS_PER_DAY } from "./city.js"
-import { hoursLong, minutesLong, recall, trouble } from "./diary.js"
+import { dayNumber, hoursLong, minutesLong, recall, trouble } from "./diary.js"
 import { clock, dayOf, hash, listed, tell, weekday } from "./words.js"
 
 const HOUR = 600, SIX = 6 * HOUR
@@ -10,8 +10,8 @@ const HOUR = 600, SIX = 6 * HOUR
 const KEPT = 7, LEAST = 2, MOST = 4
 // How many people a story chooses from.
 const CHOICE = 1500
-// Whoever stays in bed for longer than this many ticks isn't about to get up, as in words.js, and this in the table of distances is no way at all.
-const WAKING = 300, FAR = 65535
+// Whoever stays in bed for longer than this many ticks isn't about to get up, as in words.js.
+const WAKING = 300
 
 export class News {
   // Neither a paper nor a list of them ever changes once it's made, so that both can be shared freely.
@@ -51,8 +51,12 @@ const NUMBERS = ["no", "one", "two", "three", "four", "five", "six", "seven", "e
 const number = n => NUMBERS[n] ?? n.toLocaleString("en")
 const many = (n, one, more) => `${number(n)} ${n === 1 ? one : more}`
 const whose = k => Math.floor(k / (MEMORIES * M.size))
+// Of thousands only some, evenly spread, are enough to choose from: a city mustn't stop for its paper.
+const some = list => { const step = Math.ceil(list.length / CHOICE); return step > 1 ? list.filter((_, n) => n % step === 0) : list }
 const people = n => many(n, "person", "people")
 const cap = text => text[0].toUpperCase() + text.slice(1)
+// The night before somebody got up.
+const nightOf = ({ tick }) => `${weekday(tick - TICKS_PER_DAY)} night`
 const moment = tick => `${weekday(tick)} at ${clock(tick)}`, on = tick => `on ${moment(tick)}`
 const names = (all, most) => listed(all, most).join("")
 
@@ -104,12 +108,9 @@ class Edition {
   read = k => ({ i: whose(k), tick: this.m[k + M.tick], place: this.m[k + M.place], other: this.m[k + M.other] })
   all = (what, fits = () => true) => this.found[what].map(this.read).filter(fits)
   // The one of `list` that `score` likes best and that isn't `used` in this paper. Of equals it's any.
-  // Of thousands it looks only at some, evenly spread: a city mustn't stop for its paper.
   best = (list, used, score = () => 0) => {
-    const step = Math.ceil(list.length / CHOICE)
     let best = null, most = -Infinity
-    for (let at = 0; at < list.length; at += step) {
-      const one = list[at]
+    for (const one of some(list)) {
       if (used.has(one.i)) continue
       const n = score(one) * 4 - (this.seen.has(one.i) ? 2 : 0) + hash(this.seed, 2000 + this.no, one.i) / 2 ** 32
       if (n > most) { most = n; best = one }
@@ -121,46 +122,30 @@ class Edition {
   // What was in the paper these last days weighs less, unless it's big.
   story = (what, weight, tell, short) => this.stories.push({ what, weight: weight - (weight < 200 ? 25 * this.lately.filter(told => told === what).length : 0), tell, short })
 
-  // Who spent the night away from home, as there was no way there, and with whom. Many are still in bed at six, and
-  // will only remember it when they get up. Who works at night sleeps by day, and never remembers it.
+  // Who spent a night away from home, as there was no way there. They remember it when they get up, so of last night
+  // it's only who is up by six. The others are in the next paper, which is why every night is told with its name.
+  // And who is out in the streets now, and how many are fast asleep.
   #night() {
-    const { p, city: { count }, tick: now } = this, nights = new Map(), out = [], apart = this.pulse.cutOff ? this.#parts() : null
+    const { p, city: { count }, tick: now } = this, nights = new Map(this.all(MEMORY.stayed).map(one => [one.i, one])), out = []
     let asleep = 0
-    for (const { i, tick, place, other } of this.all(MEMORY.stayed)) if (tick >= now - SIX) nights.set(i, { i, place, other })
     for (let i = 0, k = 0; i < count; i++, k += P.size) {
-      if (p[k + P.walking]) { out.push(i); continue }
-      if (p[k + P.doing] !== DO.rest) continue
-      if (p[k + P.until] - now > WAKING) asleep++
-      const place = p[k + P.place], home = p[k + P.home], friend = p[k + P.friend]
-      if (!apart || place === home || !apart(place, home) || nights.has(i) || p[k + P.ends] < p[k + P.starts]) continue
-      nights.set(i, { i, place, other: friend >= 0 && p[friend * P.size + P.home] === place ? friend : -1 })
+      if (p[k + P.walking]) out.push(i)
+      else if (p[k + P.doing] === DO.rest && p[k + P.until] - now > WAKING) asleep++
     }
     Object.assign(this, { nights, out, asleep })
   }
-  // Tells whether there is no way between two buildings, as `isWay` does, but for thousands of people at once: every
-  // crossing gets the first one that can be reached from it, and those are the same when there is a way.
-  #parts() {
-    const { b, city: { streets: s, nodeCount, dist } } = this, part = new Int32Array(nodeCount)
-    for (let n = 0; n < nodeCount; n++) while (dist[n * nodeCount + part[n]] === FAR) part[n]++
-    return (from, to) => {
-      const one = b[from * B.size + B.street], other = b[to * B.size + B.street]
-      if (one === other) return false
-      const [a, c] = [S.a, S.b].map(end => part[s[one * S.size + end]]), [x, y] = [S.a, S.b].map(end => part[s[other * S.size + end]])
-      return a !== x && a !== y && c !== x && c !== y
-    }
-  }
-  // How person `i` was cut off, where they spent the night and when they came home again, as far as there is any of it.
+  // How person `i` was cut off, where they spent the night after it and when they came home again, as far as there is any of it.
   away = i => {
-    const past = recall(this.city, i), cut = past.findLast(one => one.what === MEMORY.cutOff)
-    return { cut, stay: this.nights.get(i), back: past.findLast(one => one.what === MEMORY.homeAgain && one.tick > this.from && (!cut || one.tick >= cut.tick)) }
+    const past = recall(this.city, i), cut = past.findLast(one => one.what === MEMORY.cutOff), stay = this.nights.get(i)
+    return { cut, stay: stay && cut && stay.tick < cut.tick ? undefined : stay, back: past.findLast(one => one.what === MEMORY.homeAgain && one.tick > this.from && (!cut || one.tick >= cut.tick)) }
   }
   // Whoever has most to tell of being cut off.
   tale = ({ i }) => { const { stay, back } = this.away(i); return (stay ? stay.other >= 0 ? 4 : 2 : 0) + (back ? 1 : 0) }
   atWork = ({ i, place }) => this.p[i * P.size + P.work] === place
   awayTold = i => {
-    const { cut, stay, back } = this.away(i), k = i * P.size, still = stay && !this.p[k + P.walking] && this.p[k + P.place] === stay.place
-    return tell`${this.known(i)} ${cut.place >= 0 ? tell`was ${this.near(cut.place)} and` : "was out in the street and"} had no way home.${!stay ? "" : stay.other >= 0 ? tell` ${this.who(stay.other)} let them in, and they spent the night at ${this.where(stay.place)}.`
-      : this.atWork(stay) ? tell` They spent the night at ${this.age(i) < 18 ? "school" : "work"}, at ${this.where(stay.place)}.` : tell` They spent the night ${this.near(stay.place)}.`}${back ? ` They were home again after ${hoursLong(back.other)}.` : still ? " This morning they are still there." : ""}`
+    const { cut, stay, back } = this.away(i)
+    return tell`${this.known(i)} ${cut.place >= 0 ? tell`was ${this.near(cut.place)} and` : "was out in the street and"} had no way home.${!stay ? "" : stay.other >= 0 ? tell` ${this.who(stay.other)} let them in, and they spent ${nightOf(stay)} at ${this.where(stay.place)}.`
+      : this.atWork(stay) ? tell` They spent ${nightOf(stay)} at ${this.age(i) < 18 ? "school" : "work"}, at ${this.where(stay.place)}.` : tell` They spent ${nightOf(stay)} ${this.near(stay.place)}.`}${back ? ` They were home again after ${hoursLong(back.other)}.` : ""}`
   }
   awayHead = (i, name, does) => {
     const { stay } = this.away(i), { given, pick } = this
@@ -168,11 +153,10 @@ class Edition {
       : this.atWork(stay) ? pick(2, `${name} ${does}, and ${given(i)} sleeps at ${this.age(i) < 18 ? "school" : "work"}`, `A very long day for ${given(i)}: ${name} ${does}`)
       : pick(3, `${name} ${does}, and ${given(i)} sleeps at ${this.words.building(stay.place)}`, `A strange bed for ${given(i)}: ${name} ${does}`)
   }
-  // How the night and the morning were for everybody who was cut off.
+  // How it is this morning for everybody who was cut off.
   aftermath = hit => {
-    const slept = hit.filter(({ i }) => this.nights.has(i)).length, { cutOff } = this.pulse
-    return [slept > 1 && [`${cap(people(slept))} spent the night away from home.`],
-      cutOff > 0 ? [`As this paper goes to print, ${many(cutOff, "person has", "people have")} no way home.`] : hit.length > 0 && ["This morning everybody can get home again."]]
+    const { cutOff } = this.pulse
+    return [cutOff > 0 ? [`As this paper goes to print, ${many(cutOff, "person has", "people have")} no way home.`] : hit.length > 0 && ["This morning everybody can get home again."]]
   }
 
   // What the player did, each with the people it touched. The numbers of new buildings follow each other, so they tell which is whose.
@@ -274,8 +258,8 @@ class Edition {
     const { city, words, wet, story, all, best, size, pick, given } = this, e = city.events
     for (let k = 0; k < e.length; k += E.size) {
       const kind = e[k + E.kind], place = e[k + E.place], starts = e[k + E.starts], ends = e[k + E.ends], state = e[k + E.state], guests = e[k + E.guests], during = one => one.tick >= starts && one.tick <= ends
-      // One that was called off, as its park was cleared away, ended before it began.
-      if (kind === EVENT.none || state === STATE.toCome || ends <= this.from || ends <= starts) continue
+      if (kind === EVENT.none || state === STATE.toCome || ends <= this.from) continue
+      if (ends <= starts) { if (e[k + E.told] <= ends) this.#calledOff(kind, place, starts, ends); continue }
       // One that the player called for is told of from that very tick on.
       const now = state === STATE.now, called = city.changes.some(([sort, what, where], n) => sort === "event" && what === kind && where === place && city.times[n] === e[k + E.told]), call = called ? 150 : 0
       if (kind === EVENT.flood) {
@@ -307,26 +291,39 @@ class Edition {
     }
   }
 
+  // One that ended before it began: its park was cleared away.
+  #calledOff(kind, place, starts, ends) {
+    const { story, pick } = this, name = kind === EVENT.festival ? "festival" : "market", park = this.words.building(place)
+    story("calledOff", 300, () => ({
+      head: pick(40, `No ${name} without a park`, kind === EVENT.festival ? "The band goes home early" : "The stalls stay packed"),
+      first: [`There was to be a ${name} in ${park} ${on(starts)}. It will never take place: the park was cleared away ${on(ends)}.`], scene: "gap",
+    }))
+  }
+
   // What happened to people by themselves.
   lives() {
     const { story, all, best, size, pick, given, who, where, near, known, about } = this, { found } = this
     if (this.nights.size) story("night", 350 + size(this.nights.size), used => {
       const list = [...this.nights.values()], hosts = new Map()
-      for (const { i, place, other } of list) if (other >= 0) hosts.set(other, { i: other, place, guests: [...hosts.get(other)?.guests ?? [], i] })
+      for (const { i, tick, place, other } of list) if (other >= 0) {
+        const night = `${other} ${dayNumber(tick)}`
+        if (!hosts.has(night)) hosts.set(night, { i: other, tick, place, guests: [] })
+        hosts.get(night).guests.push(i)
+      }
       const full = best([...hosts.values()].filter(({ guests }) => guests.length > 1), used, ({ guests }) => guests.length)
       if (full) return {
         head: pick(22, `Full house at ${this.words.building(full.place)}`, `${given(full.i)} has room for ${number(full.guests.length)}`),
-        first: tell`${listed(full.guests.map(who), 4)} had no way home, and spent the night with ${who(full.i)}, ${about(full.i)}, at ${where(full.place)}.`,
+        first: tell`${listed(full.guests.map(who), 4)} had no way home, and spent ${nightOf(full)} with ${who(full.i)}, ${about(full.i)}, at ${where(full.place)}.`,
         more: this.aftermath(list), faces: [full.i, full.guests[0]], scene: "night",
       }
-      const one = best(list, used, this.tale), cut = one && this.away(one.i).cut
+      const one = best(list, used, this.tale), cut = one && recall(this.city, one.i).findLast(({ what, tick }) => what === MEMORY.cutOff && tick <= one.tick)
       return one && {
         head: one.other >= 0 ? pick(23, `A night at ${given(one.other)}’s`, `${given(one.other)} has a guest for the night`) : pick(24, `${given(one.i)}’s night away`, `A strange bed for ${given(one.i)}`),
-        first: tell`${known(one.i)} ${cut ? `has had no way home since ${moment(cut.tick)}` : "had no way home"}, and spent the night ${one.other >= 0 ? tell`with ${who(one.other)}, ` : ""}${near(one.place)}.`,
+        first: tell`${known(one.i)} ${cut ? `found no way home ${on(cut.tick)}` : "had no way home"}, and spent ${nightOf(one)} ${one.other >= 0 ? tell`with ${who(one.other)}, ` : ""}${near(one.place)}.`,
         more: this.aftermath(list), faces: [one.i, one.other], scene: "night",
       }
     })
-    if (found[MEMORY.friend].length) story("friend", 200 + size(found[MEMORY.friend].length), used => {
+    if (found[MEMORY.friend].length) story("friend", 120 + size(found[MEMORY.friend].length), used => {
       const one = best(all(MEMORY.friend, ({ other }) => !used.has(other)), used)
       return one && {
         head: pick(25, `${given(one.i)} and ${given(one.other)} are friends now`, `A new friend for ${given(one.i)}`, `It began ${this.isPark(one.place) ? "in" : "at"} ${this.words.building(one.place)}`),
@@ -356,30 +353,37 @@ class Edition {
   }
   // The small sweet things there are on any day. On a dull one they are the news, and not the same ones each time.
   #visits() {
-    const { story, all, best, pick, given, who, where, known, about, age, p, m, tick } = this, chance = salt => hash(this.seed, 3000 + salt, this.no) % 30, home = i => p[i * P.size + P.home]
+    const { story, all, best, pick, given, who, where, known, about, p, m, tick } = this, chance = salt => hash(this.seed, 3000 + salt, this.no) % 30, home = i => p[i * P.size + P.home]
     // Both remember a visit. The one who isn't at home is the guest. A host has all their visits one after another here.
-    const guests = [], hosts = []
+    const lists = { old: [], young: [], evening: [], any: [] }, { old, young, evening, any } = lists
+    let host = -1, had = 0, most = 3, last = 20.5 * HOUR, busy = []
     for (const k of this.found[MEMORY.visit]) {
-      const i = whose(k), place = m[k + M.place], last = hosts.at(-1)
-      if (place !== home(i)) { if (place === home(m[k + M.other])) guests.push(k) }
-      else if (last?.i === i) last.n++
-      else hosts.push({ i, n: 1 })
+      const i = whose(k), place = m[k + M.place], other = m[k + M.other], hour = m[k + M.tick] % TICKS_PER_DAY
+      if (place === home(i)) {
+        if (i !== host) { host = i; had = 0 }
+        if (++had > most) { most = had; busy = [] }
+        if (had === most) busy.push({ i, n: had })
+      } else if (place === home(other)) {
+        any.push(k)
+        if (p[other * P.size + P.age] >= 72) old.push(k)
+        else if (p[other * P.size + P.age] < 13 && p[i * P.size + P.age] < 13) young.push(k)
+        if (hour > last) { last = hour; evening.length = 0 }
+        if (hour === last) evening.push(k)
+      }
     }
-    const top = hosts.reduce((top, { n }) => Math.max(top, n), 3), busy = hosts.filter(({ n }) => n === top)
-    // They stay places in the array until there are only as many as a story chooses from.
-    const some = fits => { const list = guests.filter(k => fits(age(whose(k)), age(m[k + M.other]), m[k + M.tick])), step = Math.ceil(list.length / CHOICE); return list.filter((_, n) => n % step === 0).map(this.read) }
-    const visit = (what, weight, list, score, tell) => list.length && story(what, weight + chance(what.length), used => { const one = best(list.filter(({ other }) => !used.has(other)), used, score); return one && { more: this.#between(one), faces: [one.i, one.other], scene: "door", ...tell(one) } })
-    visit("old", 60, some((_, host) => host >= 72), () => 0, one => ({ head: pick(31, `A visitor for ${given(one.other)}`, `Company for ${given(one.other)}`), first: tell`${known(one.i)} went to see ${who(one.other)}, ${about(one.other)}, ${on(one.tick)}.` }))
-    visit("young", 60, some((guest, host) => guest < 13 && host < 13), () => 0, one => ({ head: pick(32, `${given(one.i)} and ${given(one.other)} under one roof`, `Room for one more at ${this.words.building(one.place)}`), first: tell`${known(one.i)} went to see ${who(one.other)}, ${about(one.other)}, ${on(one.tick)}.` }))
-    visit("evening", 55, some((_, host, tick) => tick % TICKS_PER_DAY >= 20.5 * HOUR), one => one.tick % TICKS_PER_DAY / HOUR, one => ({ head: pick(33, "The last doorbell of the day", `Lights on late at ${this.words.building(one.place)}`), first: tell`It was ${clock(one.tick)} already when ${who(one.i)}, ${about(one.i)}, came to see ${who(one.other)}, ${about(one.other)}.` }))
-    visit("any", 40, some(() => true), () => 0, one => ({ head: pick(34, `${given(one.i)} drops in on ${given(one.other)}`, `Good company at ${this.words.building(one.place)}`), first: tell`${known(one.i)} went to see ${who(one.other)}, ${about(one.other)}, ${on(one.tick)}.` }))
+    const visit = (what, weight, tell) => lists[what].length && story(what, weight + chance(what.length), used => { const one = best(some(lists[what]).map(this.read).filter(({ other }) => !used.has(other)), used); return one && { more: this.#between(one), faces: [one.i, one.other], scene: "door", ...tell(one) } })
+    visit("old", 60, one => ({ head: pick(31, `A visitor for ${given(one.other)}`, `Company for ${given(one.other)}`), first: tell`${known(one.i)} went to see ${who(one.other)}, ${about(one.other)}, ${on(one.tick)}.` }))
+    visit("young", 60, one => ({ head: pick(32, `${given(one.i)} and ${given(one.other)} under one roof`, `Room for one more at ${this.words.building(one.place)}`), first: tell`${known(one.i)} went to see ${who(one.other)}, ${about(one.other)}, ${on(one.tick)}.` }))
+    visit("evening", 55, one => ({ head: pick(33, "The last doorbell of the day", `Lights on late at ${this.words.building(one.place)}`), first: tell`It was ${clock(one.tick)} already when ${who(one.i)}, ${about(one.i)}, came to see ${who(one.other)}, ${about(one.other)}.` }))
+    visit("any", 40, one => ({ head: pick(34, `${given(one.i)} drops in on ${given(one.other)}`, `Good company at ${this.words.building(one.place)}`), first: tell`${known(one.i)} went to see ${who(one.other)}, ${about(one.other)}, ${on(one.tick)}.` }))
     if (busy.length) story("busy", 60 + chance(4), used => {
       const one = best(busy, used)
       return one && { head: pick(35, `The busiest doorbell in town is ${given(one.i)}’s`, `A full doorstep at ${given(one.i)}’s`), first: tell`${known(one.i)} had ${number(one.n)} visits at ${where(home(one.i))} on ${this.yesterday}.`, faces: [one.i], scene: "door" }
     })
-    const missed = all(MEMORY.missed), by = new Map(missed.map(one => [one.i, one]))
-    visit("missed", 75, missed.filter(({ i, other }) => i < other && by.get(other)?.other === i), () => 0, one => ({ head: pick(36, "Two friends, two closed doors", `${given(one.i)} and ${given(one.other)} just missed each other`), first: tell`${who(one.i)} went to see ${who(one.other)} ${on(one.tick)}, and ${who(one.other)} went to see ${who(one.i)} ${on(by.get(one.other).tick)}. Nobody opened at either door.` }))
-    visit("closed", 35, missed, () => 0, one => ({ head: pick(37, `Nobody in at ${given(one.other)}’s`, `${given(one.i)} finds a closed door`), first: tell`${known(one.i)} went to see ${who(one.other)} ${on(one.tick)}, but nobody opened.` }))
+    const closed = this.found[MEMORY.missed], by = new Map(closed.map(k => [whose(k), k]))
+    Object.assign(lists, { closed, missed: closed.filter(k => { const other = m[k + M.other]; return whose(k) < other && by.has(other) && m[by.get(other) + M.other] === whose(k) }) })
+    visit("missed", 75, one => ({ head: pick(36, "Two friends, two closed doors", `${given(one.i)} and ${given(one.other)} just missed each other`), first: tell`${who(one.i)} went to see ${who(one.other)} ${on(one.tick)}, and ${who(one.other)} went to see ${who(one.i)} ${on(m[by.get(one.other) + M.tick])}. Nobody opened at either door.` }))
+    visit("closed", 35, one => ({ head: pick(37, `Nobody in at ${given(one.other)}’s`, `${given(one.i)} finds a closed door`), first: tell`${known(one.i)} went to see ${who(one.other)} ${on(one.tick)}, but nobody opened.` }))
     const GOING = { [DO.rest]: "on the way home", [DO.work]: "on the way to work", [DO.learn]: "on the way to school", [DO.shop]: "off to do the shopping", [DO.eat]: "on the way to breakfast", [DO.play]: "out for some fun", [DO.visit]: "on the way to a friend" }
     if (this.out.length) story("early", 20 + chance(5), used => {
       const one = best(this.out.map(i => ({ i })), used)
@@ -400,7 +404,7 @@ class Edition {
   }
   // Puts the paper together: the story that weighs most is the big one, and then come the next few, each about other people.
   print() {
-    const { city, words, tick, no } = this
+    const { words, tick, no } = this
     this.changes()
     this.events()
     this.lives()

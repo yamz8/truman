@@ -24,7 +24,7 @@ A town in a browser tab whose people live their own days. Blood simulates it, pl
 - `web/city.js`: loads the module and owns its arrays. The only JavaScript that knows how they are laid out.
 - `web/main.js`, `web/index.html`, `web/style.css`: the frame loop, the controls and the link. `web/camera.js` pans, zooms and follows.
 - `web/draw.js`, `web/shaders.js`, `web/town.js`, `web/light.js`: the picture, in WebGL2. `town.js` lays out what stands still, each lot and street on its own, so a change lays out only what it touched; `light.js` is the time of day.
-- `web/diary.js`: a person's memories, told as sentences. `web/news.js`: the town's newspaper, one each morning.
+- `web/diary.js`: a person's memories, told as sentences. `web/news.js`: writes the town's newspaper, one each morning. `web/paper.js`: shows it: thrown beside the clock, folded in its plate, and open to read.
 - `web/words.js`, `web/look.js`, `web/panel.js`, `web/ways.js`: names, faces, the sentences about what somebody does, the panel, and the way they will walk. The sentences repeat rules of `people_choices.blood` and `people_needs.blood`; change them together.
 - `web/tools.js`, `web/changes.js`, `web/pulse.js`: the tools in the hand and what they would do, making a change and telling about it (and writing it in the link), and the numbers of how the town is doing.
 - Only `web/city.js` touches the module. The rest reads its arrays and never writes them.
@@ -42,7 +42,7 @@ A town in a browser tab whose people live their own days. Blood simulates it, pl
 - A memory is written with `remember`, which finds the slot. Memories never change what people do, so a town with or without them has the same checksum.
 - `pass_events` runs every tick, before the people. It is the only thing that writes `wet`, and says when the routes have to be built again. `is_open` asks whether a street can be used: `open` belongs to the player and `wet` to the river, and neither touches the other.
 - Events come from the seed and the tick, and from `call_event`. An event in a building that is gone is over.
-- The newspaper of a day is written at exactly 06:00 (`tick % 14400 === 3600`), from the town as it is at that tick, whatever the speed: a run that goes past it stops there first. A paper once written never changes.
+- The newspaper of a day is written at exactly 06:00 (`tick % 14400 === 3600`), from the town as it is at that tick, whatever the speed: a run that goes past it stops there first. `News.run` does that, so the page never calls `city.run` itself. It stops at every full hour too, to see which bridges are under water, as nothing in the town keeps that. A paper once written never changes.
 - Blood has no global variables. The page owns the arrays and lends them to every call; anything that lasts goes in a struct in one of them.
 - Streets are straight, level or upright, a whole number of tiles long, and run from their west or north end. People stay on them, and are at a door when they arrive.
 - With 10,000 people a tick stays under 2 ms (`bin/check.mjs` fails above that), and drawing under 6 ms.

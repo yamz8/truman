@@ -1,6 +1,5 @@
 // The newspaper on the page: at six it lands beside the clock, then it lies folded in the clock's plate, and it opens to be read.
 // The town goes on meanwhile.
-import { B, KIND } from "./city.js"
 import { picture } from "./look.js"
 import { el, prose } from "./panel.js"
 import { clock, weekday } from "./words.js"
@@ -67,7 +66,7 @@ export class Paper {
   // Opens the newest. With `focus` the keyboard goes there too: whoever opened it with a key wants to scroll it with one.
   read(focus) {
     if (!this.papers.length) return false
-    this.#before = focus ? document.activeElement : null
+    this.#before = focus && document.activeElement !== document.body ? document.activeElement : null
     this.root.hidden = false
     this.#put(false)
     this.#show(this.papers.at(-1))

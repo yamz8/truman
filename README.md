@@ -31,6 +31,7 @@ Type any word as the city code and you get the town that belongs to it, with its
 | Space | Pause or go on |
 | 1, 2, 3 | Normal, 4 times or 16 times the speed |
 | M | Meet someone |
+| N | Open or close the newspaper |
 | +, -, arrows | Zoom and move the map; the mouse wheel and dragging do too |
 | 0 | See the whole town |
 | Escape | Put the tool away, or close the panel |

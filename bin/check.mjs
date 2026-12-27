@@ -2,49 +2,56 @@
 import { readFile } from "node:fs/promises"
 import { pack, unpack } from "../web/changes.js"
 import { B, City, KIND, load, MAP, S, TICKS_PER_DAY } from "../web/city.js"
+import { News } from "../web/news.js"
 import { Tools } from "../web/tools.js"
 import { Words } from "../web/words.js"
 
 const e = await load(await readFile(new URL("../web/city.wasm", import.meta.url)))
-const day = (code, chunk) => {
-  const c = new City(e, code, 1000)
+// Two days and a half, with two newspapers.
+const live = (code, chunk) => {
+  const c = new City(e, code, 1000), news = new News(c, new Words(c)), end = 2.5 * TICKS_PER_DAY
   let peak = 0
-  for (let t = 0; t < TICKS_PER_DAY; t += chunk) { c.run(chunk); peak = Math.max(peak, c.walking) }
+  while (c.tick < end) { news.run(Math.min(chunk, end - c.tick)); peak = Math.max(peak, c.walking) }
   const sum = c.checksum
   c.free()
-  return { sum, peak }
+  return { sum, peak, papers: news.papers }
 }
-const a = day("tiny-city", 1), b = day("tiny-city", 16), other = day("another", 16)
-if (a.sum !== b.sum) throw new Error("Running 16 ticks at once ended differently from one at a time.")
+const a = live("tiny-city", 1), b = live("tiny-city", 5000), other = live("another", 16)
+if (a.sum !== b.sum) throw new Error("Running 5000 ticks at once ended differently from one at a time.")
 if (a.sum === other.sum) throw new Error("Two codes gave the same city.")
 console.log(`same code, same city: ${a.sum.toString(16)} (at most ${a.peak} of 1000 out at once)`)
+if (a.papers.length !== 2 || JSON.stringify(a.papers) !== JSON.stringify(b.papers)) throw new Error("Running 5000 ticks at once gave other newspapers than one at a time.")
+console.log(`and the same newspapers: ${a.papers.map(({ lead }) => lead.head).join(", ")}`)
 
 // A link with changes gives the town it was copied from, and undo the town as it was, names and all.
 const settle = () => {
-  const city = new City(e, "tiny-city", 1000), words = new Words(city), nothing = () => {}
+  const city = new City(e, "tiny-city", 1000), words = new Words(city), news = new News(city, words), nothing = () => {}
   const tools = new Tools({ painter: { plan: nothing, show: nothing }, say: nothing, update: nothing, changed: nothing })
   tools.open(city, words)
-  return { city, words, tools }
+  return { city, words, news, tools }
 }
-const print = ({ city, words }) => JSON.stringify([city.tick, city.checksum, [city.tiles, city.nodes, city.streets, city.buildings, city.memories, city.events].map(all => all.join()), words.streets, words.bridges, words.buildings, words.ways.of])
-const live = settle(), { city } = live, bridge = [...Array(city.streetCount).keys()].find(s => city.streets[s * S.size + S.bridge])
+const print = ({ city, words, news }) => JSON.stringify([news.save(), city.tick, city.checksum, [city.tiles, city.nodes, city.streets, city.buildings, city.memories, city.events].map(all => all.join()), words.streets, words.bridges, words.buildings, words.ways.of])
+const town = settle(), { city, news } = town, bridge = [...Array(city.streetCount).keys()].find(s => city.streets[s * S.size + S.bridge])
 const first = kind => [...Array(city.buildingCount).keys()].find(n => city.buildings[n * B.size + B.kind] === kind)
 const room = () => { for (let at = 0; ; at++) { const spot = [at % MAP.w, Math.floor(at / MAP.w)]; if (!city.findLot(...spot, KIND.home).reason) return spot } }
+// The first newspaper comes out between the closing of the bridge and its undoing, and the second one tells of it all.
+news.run(12500)
 for (const [wait, choose] of [[5000, () => ["clear", first(KIND.work)]], [400, () => ["close", bridge]], [900, () => ["clear", first(KIND.shop)]], [10, () => ["build", ...room(), KIND.home]], [3000, () => ["clear", first(KIND.school)]]]) {
-  city.run(wait)
-  const change = choose(), was = print(live), done = live.tools.repeat(change, true)
+  news.run(wait)
+  const change = choose(), was = print(town), done = town.tools.repeat(change, true)
   if (!done || done.outcome.reason) throw new Error(`The check could not ${change[0]} what it wanted.`)
-  city.run(300)
-  live.tools.undo()
-  if (print(live) !== was) throw new Error(`Undo did not bring back the town from before it was told to ${change[0]}.`)
-  live.tools.repeat(change, true)
+  news.run(300)
+  town.tools.undo()
+  if (print(town) !== was) throw new Error(`Undo did not bring back the town from before it was told to ${change[0]}.`)
+  town.tools.repeat(change, true)
 }
-city.run(2000)
+news.run(11000)
 const copy = settle()
-for (const { time, change } of unpack(pack(city))) { copy.city.run(time - copy.city.tick); copy.tools.repeat(change) }
-copy.city.run(city.tick - copy.city.tick)
-if (print(copy) !== print(live)) throw new Error("A link gave another town than the one it was copied from.")
-console.log("undo and links give the same town")
+for (const { time, change } of unpack(pack(city))) { copy.news.run(time - copy.city.tick); copy.tools.repeat(change) }
+copy.news.run(city.tick - copy.city.tick)
+if (news.papers.length !== 2) throw new Error("The check didn't see two newspapers.")
+if (print(copy) !== print(town)) throw new Error("A link gave another town than the one it was copied from.")
+console.log(`undo and links give the same town and newspapers: ${news.papers.map(({ lead }) => lead.head).join(", ")}`)
 
 let slow = false
 for (const count of [1000, 10000, 50000]) {

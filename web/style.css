@@ -303,6 +303,10 @@ figcaption { font-size: 14px; font-style: italic; margin-top: 5px; }
   #panel { top: 8px; right: 8px; max-height: calc(100% - var(--dock, 74px) - 8px); }
   .plate { min-height: 66px; padding: 8px 48px 8px 13px; }
   .plate .face { width: 46px; height: 46px; }
+  /* The news has to begin on the first screen here. */
+  #news h2 { font-size: min(32px, calc(158cqi / var(--long))); margin: -4px 0 4px; }
+  #news .lead h3 { font-size: 28px; margin-bottom: 9px; }
+  .photo { aspect-ratio: 5 / 2; }
 }
 /* No keys to show where there is no keyboard. */
 @media (hover: none) and (pointer: coarse) { #kit kbd { display: none; } }

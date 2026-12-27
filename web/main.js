@@ -98,6 +98,7 @@ function busy() {
   link()
   planned()
   if (news.papers.length && city.tick % TICKS_PER_DAY < NOON) paper.deliver(speed)
+  else paper.open(city, words)
 }
 // Reads the link: at the start, and when somebody pastes another one over it.
 function open() {
