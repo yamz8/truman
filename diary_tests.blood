@@ -40,46 +40,49 @@ fn Witness.look(mut w: Witness, t: Town, tick: i32) {
 
 /// What is wrong with the memories written in tick `tick`, or nothing. `w` has seen everything before it.
 fn Witness.lie(mut w: Witness, t: Town, tick: i32) -> str {
-    for i in 0..t.people.len() {
-        for m in t.memories[i * MEMORIES..(i + 1) * MEMORIES] {
-            if m.what == MEM_NONE || m.tick != tick { continue }
-            w.written[m.what.to_u64()] += 1
-            let p: view Person = t.people[i]
-            let there: bool = p.walking == 0 && p.place == m.place
-            let stayed: bool = w.place[i] == m.place && tick - w.since[i] >= 4 * HOUR
-            if m.what == MEM_VISIT || m.what == MEM_MISSED {
-                let other: view Person = t.people[m.other.to_u64()]
-                let awake: bool = other.walking == 0 && other.place == m.place && !asleep(other, tick)
-                // Who was missed may have come in right after.
-                if !there || if m.what == MEM_VISIT { !awake } else { awake && w.place[m.other.to_u64()] == m.place } { return "visit" }
-                if p.home != m.place && other.home != m.place || p.friend != m.other && other.friend != i.to_i32() { return "friend" }
-            } else if m.what == MEM_LATE {
-                let start: i32 = tick - m.other * TICKS_PER_MINUTE
-                let off: i32 = (start - p.starts) % TICKS_PER_DAY
-                if !there || p.work != m.place || off < 0 || off >= TICKS_PER_MINUTE || w.work_at[i] >= start { return "late" }
-            } else if m.what == MEM_TRIED {
-                if !there || t.buildings[m.place.to_u64()].built == 0 || w.been.contains(i * MAX_BUILDINGS + m.place.to_u64()) { return "tried" }
-            } else if m.what == MEM_CUT_OFF {
-                let here: Building = spot_of(p, t.buildings)
-                let home: Building = t.buildings[p.home.to_u64()]
-                if w.place[i] != m.place || is_way(here, home, t.streets, t.dist, t.nodes.len()) || w.cut_at[i] > w.home_at[i] { return "cut off" }
-                w.cut_at[i] = tick
-                if m.other >= 0 && !leads(t, m.other, here, home) { return "barrier" }
-            } else if m.what == MEM_HOME_AGAIN {
-                let away: i32 = tick - w.cut_at[i]
-                if !there || p.home != m.place || w.home_at[i] > w.cut_at[i] || (away - m.other * HOUR).abs() > HOUR { return "home again" }
-            } else if m.what == MEM_STAYED {
-                let friend: bool = p.friend >= 0 && t.people[p.friend.to_u64()].home == m.place
-                if !stayed || m.place == p.home || m.other != if friend { p.friend } else { -1 } { return "stayed" }
-            } else if m.what == MEM_HOSTED {
-                if m.place != p.home || !there || w.place[m.other.to_u64()] != m.place || t.people[m.other.to_u64()].friend != i.to_i32() { return "hosted" }
-            } else if m.what == MEM_HUNGRY {
-                if !there || !asleep(p, tick) || p.food >= HUNGRY { return "hungry" }
-            } else if m.what != MEM_MOVED && m.what != MEM_DUTY && m.what != MEM_IDLE && m.what != MEM_TURNED_OUT {
-                // Those come with a change to the town, and are looked at there.
-                return "unknown"
-            }
+    for at in 0..t.memories.len() {
+        if t.memories[at].tick != tick || t.memories[at].what == MEM_NONE { continue }
+        let i: u64 = at / MEMORIES
+        let m: Memory = t.memories[at]
+        w.written[m.what.to_u64()] += 1
+        let p: view Person = t.people[i]
+        let there: bool = p.walking == 0 && p.place == m.place
+        let stayed: bool = w.place[i] == m.place && tick - w.since[i] >= 4 * HOUR
+        if m.what == MEM_VISIT || m.what == MEM_MISSED {
+            let other: view Person = t.people[m.other.to_u64()]
+            let awake: bool = other.walking == 0 && other.place == m.place && !asleep(other, tick)
+            // Who was missed may have come in right after.
+            if !there || if m.what == MEM_VISIT { !awake } else { awake && w.place[m.other.to_u64()] == m.place } { return "visit" }
+            if p.home != m.place && other.home != m.place || p.friend != m.other && other.friend != i.to_i32() { return "friend" }
+        } else if m.what == MEM_LATE {
+            let start: i32 = tick - m.other * TICKS_PER_MINUTE
+            let off: i32 = (start - p.starts) % TICKS_PER_DAY
+            if !there || p.work != m.place || off < 0 || off >= TICKS_PER_MINUTE || w.work_at[i] >= start { return "late" }
+        } else if m.what == MEM_TRIED {
+            if !there || t.buildings[m.place.to_u64()].built == 0 || w.been.contains(i * MAX_BUILDINGS + m.place.to_u64()) { return "tried" }
+        } else if m.what == MEM_CUT_OFF {
+            let here: Building = spot_of(p, t.buildings)
+            let home: Building = t.buildings[p.home.to_u64()]
+            if w.place[i] != m.place || is_way(here, home, t.streets, t.dist, t.nodes.len()) || w.cut_at[i] > w.home_at[i] { return "cut off" }
+            w.cut_at[i] = tick
+            if m.other >= 0 && !leads(t, m.other, here, home) { return "barrier" }
+        } else if m.what == MEM_HOME_AGAIN {
+            let away: i32 = tick - w.cut_at[i]
+            if !there || p.home != m.place || w.home_at[i] > w.cut_at[i] || (away - m.other * HOUR).abs() > HOUR { return "home again" }
+        } else if m.what == MEM_STAYED {
+            let friend: bool = p.friend >= 0 && t.people[p.friend.to_u64()].home == m.place
+            if !stayed || m.place == p.home || m.other != if friend { p.friend } else { -1 } { return "stayed" }
+        } else if m.what == MEM_HOSTED {
+            if m.place != p.home || !there || w.place[m.other.to_u64()] != m.place || t.people[m.other.to_u64()].friend != i.to_i32() { return "hosted" }
+        } else if m.what == MEM_HUNGRY {
+            if !there || !asleep(p, tick) || p.food >= HUNGRY { return "hungry" }
+        } else if m.what == MEM_FRIEND {
+            let other: view Person = t.people[m.other.to_u64()]
+            if !there || other.walking == 1 || other.place != m.place || p.friend != m.other && other.friend != i.to_i32() { return "made a friend" }
+        } else if m.what == MEM_FESTIVAL || m.what == MEM_MARKET {
+            if !there && w.place[i] != m.place { return "event" }
         }
+        // The others come with a change to the town, and are looked at there.
     }
     ""
 }
@@ -89,6 +92,7 @@ fn leads(t: Town, street: i32, from: Building, to: Building) -> bool {
     let streets: Vec<Street> = t.streets.clone()
     if is_open(streets[street.to_u64()]) { return false }
     streets[street.to_u64()].open = 1
+    streets[street.to_u64()].wet = 0
     let next: Vec<u8> = t.next.clone()
     let dist: Vec<u16> = t.dist.clone()
     build_routes(t.nodes, streets, mut next, mut dist)
@@ -180,6 +184,74 @@ test "whatever a diary tells of a week with closed bridges and new and cleared b
     let written: Vec<i32> = Vec.filled(17, 0)
     for seed: u32 in 64..67 { live_through(seed, mut written) }
     for what in MEM_MOVED..MEM_FESTIVAL { assert what == MEM_IDLE || what == MEM_HOSTED || written[what.to_u64()] > 0 }
+}
+
+test "nobody tells of a night they worked through or came late to, or of being late for work they only just got" {
+    let t: Town = Town.new(7, 2)
+    let work: i32 = all_of(t.buildings, KIND_WORK)[0]
+    let morning: i32 = 3 * TICKS_PER_DAY + 8 * HOUR
+    t.people[0].place = work
+    t.people[0].work = work
+    // When the way home was cut, when the shift starts and ends, and whether that was a night away.
+    for (cut, starts, ends, slept) in [(12 * HOUR, 9 * HOUR, 17 * HOUR, true), (12 * HOUR, 22 * HOUR, 6 * HOUR, false), (4 * HOUR, 9 * HOUR, 17 * HOUR, false)] {
+        for m in mut t.memories { m = Memory {} }
+        t.people[0].doing = DO_REST
+        t.people[0].starts = starts
+        t.people[0].ends = ends
+        remember(mut t.memories, 0, Memory { tick: morning - cut, what: MEM_CUT_OFF })
+        get_up(t.people, mut t.memories, 0, morning)
+        assert (how_many(t.memories, MEM_STAYED) == 1) == slept
+    }
+    for (got, late) in [(-HOUR / 2, false), (HOUR / 2, false), (3 * HOUR, true)] {
+        for m in mut t.memories { m = Memory {} }
+        t.people[0].doing = DO_WORK
+        t.people[0].starts = 7 * HOUR
+        t.people[0].ends = 15 * HOUR
+        remember(mut t.memories, 0, Memory { tick: morning - HOUR - got, what: MEM_DUTY, place: work })
+        look_round(mut t.memories, t.people[0], 0, t.buildings, morning)
+        assert (how_many(t.memories, MEM_LATE) == 1) == late
+    }
+}
+
+test "only who has no friend near enough to see makes one: of their age, where both stay for half an hour, and a few a day" {
+    let t: Town = Town.new(47, 1000)
+    let n: u64 = t.people.len()
+    for i in 0..10 { t.people[i * 90].friend = -1 }
+    let before: Vec<i32> = []
+    for p in t.people { before.push(p.friend) }
+    // Pairs who have just met and are to be there still when half an hour is over: one, the other, the place and until when.
+    let met: Vec<(u64, u64, i32, i32)> = []
+    let friends: Vec<(u64, i32)> = []
+    let (made, both, days) = (0i32, 0i32, 5i32)
+    for tick in 0..days * TICKS_PER_DAY {
+        let _ = t.run(tick, tick + 1)
+        met.retain { pair => pair.3 > tick }
+        for pair in met { for who in [pair.0, pair.1] { assert t.people[who].walking == 0 && t.people[who].place == pair.2 } }
+        for i in 0..n {
+            let p: view Person = t.people[i]
+            if p.friend == before[i] { continue }
+            let home: Building = t.buildings[p.home.to_u64()]
+            // More than an hour's walk as the crow flies, with others in the way.
+            if before[i] >= 0 { assert between_doors(home, t.buildings[t.people[before[i].to_u64()].home.to_u64()]) * 5 / 4 > HOUR * p.speed }
+            let friend: u64 = p.friend.to_u64()
+            let other: view Person = t.people[friend]
+            assert way_length(home, t.buildings[other.home.to_u64()], t.streets, t.dist, t.nodes.len()) < 2 * HOUR * p.speed
+            assert (p.age < 18) == (other.age < 18) && (p.age - other.age).abs() <= 8 && p.home != other.home
+            assert memory_of(t, i, MEM_FRIEND, tick).other == p.friend && memory_of(t, friend, MEM_FRIEND, tick).other == i.to_i32()
+            let kind: i32 = kind_at(t, p)
+            assert kind == KIND_PARK || kind == KIND_CAFE
+            met.push((i, friend, p.place, tick + HOUR / 2))
+            friends.push((i, p.friend))
+            made += 1
+            if other.friend == i.to_i32() { both += 1 }
+            before[i] = p.friend
+        }
+    }
+    assert made > days && made < 10 * days && both > 0
+    // They go and see each other from then on.
+    let visits: i32 = 0
+    for (i, friend) in friends { for m in t.memories[i * MEMORIES..(i + 1) * MEMORIES] { if m.what == MEM_VISIT && m.other == friend { visits += 1 } } }
+    assert visits > made / 2
 }
 
 /// A week in which something is built or cleared twice a day, and the bridges close twice. Adds up in `written` how often each kind of memory was.
