@@ -71,3 +71,4 @@ if (slow && !process.argv.includes("--correctness-only")) throw new Error("10,00
 await import("./replay-check.mjs")
 await import("./bridge-check.mjs")
 await import("./season-check.mjs")
+await import("./futures-check.mjs")

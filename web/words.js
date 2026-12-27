@@ -343,7 +343,7 @@ export class Words {
     }
     const tired = p[k + P.energy] < TIRED
     if (out) return { now: "Walking home", why: GONE ? GONE : tired ? "Tired out." : hour >= 21 || hour < 5 ? "It’s getting late." : "Done for now.", needs: [] }
-    if (this.asleep(i)) return { now: "Asleep", why: "", needs: ["energy"] }
+    if (this.asleep(i)) return { now: "Asleep at home", why: "", needs: ["energy"] }
     return { now: "Resting at home", why: tired ? "Tired out." : "Nowhere to be right now.", needs: ["energy"] }
   }
 }
