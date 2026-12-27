@@ -3,7 +3,7 @@ import { B, P, TICKS_PER_DAY } from "./city.js"
 import { el } from "./panel.js"
 import { clock, weekday } from "./words.js"
 import { schedule, weather } from "./living.js"
-import { readLink } from "./replay.js"
+import { readLink, RecentSave } from "./replay.js"
 
 const $ = id => document.getElementById(id)
 const SAVES = "truman.saves.1"
@@ -52,6 +52,8 @@ const message = text => { $("book-message").textContent = text }
 const action = (name, onclick) => el("button", {type: "button", onclick}, name)
 
 export class Book {
+  recent = new RecentSave()
+
   constructor({ state, visit, restore, sounds, note }) {
     Object.assign(this, { state, visit, restore, sounds, note })
     this.dialog = $("book")
@@ -62,8 +64,9 @@ export class Book {
       const name = $("save-name").value.trim()
       if (!name) return message("Choose a name for this save.")
       this.access(() => {
-        const { hash, city } = state()
+        const { hash, city, tools } = state()
         store(SAVES, [{ name, hash, date: day(city.tick) }, ...read(SAVES)])
+        this.recent.keep(hash, tools)
         this.show("saved")
         message("Saved " + name)
       })
@@ -169,6 +172,7 @@ export class Book {
               const current = read(SAVES)
               if (current[i]?.hash === hash && current[i].name === name) current.splice(i, 1)
               store(SAVES, current)
+              this.recent.forget(hash)
               this.show("saved")
             })
           })

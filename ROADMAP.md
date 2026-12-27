@@ -13,13 +13,13 @@ What Truman can do, what comes next, and what isn't right yet. Nothing here has 
 - A 56-day year, birthdays, job changes, retirement, family moves and a second friendship that can last beyond a festival.
 - Weather, optional sound, shuttles, wages and spending.
 - Exact replay with visible progress, an error when an edit cannot be applied and a version for new links.
+- A quick return to the latest named save in the same tab. Links and replay files still contain only the instructions to rebuild the town.
 - Automated simulation tests, WebAssembly checks and a hidden Chrome scenario for mouse, keyboard and touch.
 
 ## Next
 
 - [Watch five new players](PLAYTEST.md) and see how many can tell a story about one person and undo a change.
 - Check actual phones, Safari and a screen reader. Measure how long it takes to reach Tuesday on a low-end phone. The main story flow has passed in desktop Chrome, Firefox and WebKitGTK.
-- Measure loading for old towns before deciding whether replay files should hold periodic snapshots.
 
 ## Not right yet
 
@@ -27,7 +27,7 @@ What Truman can do, what comes next, and what isn't right yet. Nothing here has 
 - Some schools are nearly empty.
 - With 50,000 people it gets crowded: hundreds can share one home.
 - People sometimes visit a friend who isn't in.
-- A very big or old town can take a long time to replay.
+- The first replay of a big or old town can still take a long time.
 
 ## Ideas
 

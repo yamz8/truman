@@ -50,6 +50,37 @@ export function writeLink(city, picked, speed = 1, stats = false, edition = null
   return `#${params}`
 }
 
+// A named save always has a complete link on disk. Keep one exact copy in this tab for quick
+// return visits. Count the arrays held by undo too, since they otherwise disappear on changing towns.
+export class RecentSave {
+  #saved
+  keep(hash, { city, words, history, most }) {
+    this.#saved = null
+    // After undo, a full replay might recover earlier edits that fell out of the undo history.
+    if (history.length !== Math.min(city.changes.length, most)) return
+    // All snapshots of this population reserve the same amount of space for simulation arrays.
+    if (city.snapshotBytes * (history.length + 1) > 64 * 1024 * 1024) return
+    try {
+      this.#saved = { hash, code: city.code, count: city.count, city: city.save(), words: words.save(), history: history.slice() }
+    } catch (error) {
+      // The link is already saved even when the browser cannot allocate another copy.
+      if (!(error instanceof RangeError)) throw error
+    }
+  }
+  forget(hash) {
+    if (this.#saved?.hash === hash) this.#saved = null
+  }
+  resume(hash, tools) {
+    const saved = this.#saved, { city, words } = tools
+    // Changing the population reuses the old link until the new town is ready.
+    if (!saved || hash !== saved.hash || saved.code !== city.code || saved.count !== city.count) return false
+    city.restore(saved.city, readLink(hash).plan)
+    words.restore(saved.words)
+    tools.history = saved.history.slice()
+    return true
+  }
+}
+
 export class Replay {
   done = false
   #index = 0

@@ -46,6 +46,8 @@ Zoom in to see the yellow shuttles on long streets from 06:00 to 22:00. Walkers 
 
 **Town book → Saved** keeps named moments and bookmarks in this browser on this site. Export a text replay before clearing browser data or moving to another device. **Open replay** reads that file. Bookmarks, camera position and sound settings are personal and stay out of replays.
 
+The latest named save can reopen quickly in the same tab. If you reload the page, open an older save or run out of room for a copy, the town plays through its history again.
+
 The current rules use version 1. Opening an older unversioned link applies today's simulation rules, so some lives may unfold differently. A long replay shows its progress and keeps every edit at its original tick. If an edit fails, you can keep the original replay and continue from the last valid state. A town supports 10,000 changes. Export a replay for histories too long for your messaging app.
 
 | Key | Action |

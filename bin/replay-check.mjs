@@ -6,7 +6,7 @@ import { MAX_CHANGES, pack, unpack } from "../web/changes.js"
 import { B, City, EVENT, P, REASON, S, TICKS_PER_DAY, load } from "../web/city.js"
 import { affectedBy, beforeChange, schedule, weather } from "../web/living.js"
 import { News } from "../web/news.js"
-import { Replay, readLink, writeLink } from "../web/replay.js"
+import { RecentSave, Replay, readLink, writeLink } from "../web/replay.js"
 import { Tools } from "../web/tools.js"
 import { wayAhead } from "../web/ways.js"
 import { Words } from "../web/words.js"
@@ -82,6 +82,53 @@ function town(count = 100) {
   const hash = writeLink(copy, { sort: "building", number: 1 }, 16)
   assert.deepEqual(readLink(expand(shorten(hash))), readLink(hash))
   copy.free()
+}
+
+// Reopening a named save must still work after undoing an edit and changing the town another way.
+{
+  const snapshot = ({ city, words, tools }) => ({ link: writeLink(city), city: city.save(), words: words.save(), history: tools.history })
+  const source = town(), recent = new RecentSave()
+  source.news.run(10500)
+  source.tools.repeat(["close", 106], true)
+  source.news.run(100)
+  source.tools.repeat(["close", 112], true)
+  source.news.run(8200)
+  const link = writeLink(source.city, { sort: "person", number: 0, tab: "diary" }, 0, false, 1)
+  const expected = structuredClone(snapshot(source))
+  recent.keep(link, source.tools)
+  source.tools.undo()
+  const previous = structuredClone(snapshot(source))
+  source.tools.repeat(["clear", source.city.people[P.home]])
+  source.city.free()
+
+  const other = town(101)
+  assert(!recent.resume(link, other.tools))
+  other.city.free()
+  for (let visit = 0; visit < 2; visit++) {
+    const copy = town()
+    assert(!recent.resume(link + "&stats=1", copy.tools))
+    assert(recent.resume(link, copy.tools))
+    assert.deepEqual(snapshot(copy), expected)
+    copy.tools.undo()
+    assert.deepEqual(snapshot(copy), previous)
+    copy.city.free()
+  }
+  const fresh = town()
+  recent.forget(link)
+  assert(!recent.resume(link, fresh.tools))
+  // The oldest undo can fall out of memory before we undo a newer edit and save.
+  fresh.tools.most = 1
+  fresh.tools.repeat(["close", 106], true)
+  fresh.tools.repeat(["close", 112], true)
+  fresh.tools.undo()
+  const short = writeLink(fresh.city)
+  recent.keep(short, fresh.tools)
+  assert(!recent.resume(short, fresh.tools), "Replay should recover the first undo")
+  fresh.tools.repeat(["close", 112], true)
+  Object.defineProperty(fresh.city, "snapshotBytes", { value: 40 * 1024 * 1024 })
+  recent.keep(writeLink(fresh.city), fresh.tools)
+  assert(!recent.resume(writeLink(fresh.city), fresh.tools), "Count the undo against the limit")
+  fresh.city.free()
 }
 
 // Never pretend the readable part of a damaged history is the whole town.

@@ -115,7 +115,9 @@ export class Words {
     const { streets, bridges, buildings, like, addresses, plots, taken, turned } = this
     return { ways: this.ways.save(), homes: this.#homes.slice(), left: this.#left.slice(), news: this.news?.save(), names: structuredClone({ streets, bridges, buildings, like, addresses, plots, taken, turned }) }
   }
-  restore({ ways, homes, left, news, names }) {
+  restore({ news, ...state }) {
+    // A named save and its undo history can be reopened more than once. Only the papers are immutable.
+    const { ways, homes, left, names } = structuredClone(state)
     this.ways.restore(ways)
     this.news?.restore(news)
     this.#homes = homes

@@ -173,14 +173,22 @@ export class City {
     if (reason === REASON.possible) this.#note(["event", kind, place])
     return reason
   }
+  get snapshotBytes() {
+    const sizes = new Map(this.#held)
+    return PARTS.reduce((n, name) => n + sizes.get(this.at[name]), 0)
+  }
   // The whole town as it is at this moment, to come back to with `restore`.
   save() {
     const { tick, walking, nodeCount, streetCount, buildingCount, changes } = this, sizes = new Map(this.#held)
     return { is: { tick, walking, nodeCount, streetCount, buildingCount }, changes: changes.length, parts: PARTS.map(name => new Uint8Array(this.e.memory.buffer, this.at[name], sizes.get(this.at[name])).slice()) }
   }
-  restore({ is, changes, parts }) {
+  restore({ is, changes, parts }, plan) {
     Object.assign(this, is)
-    this.changes.length = this.times.length = changes
+    // Undo has the original history to shorten. A new town needs it from the saved link.
+    if (plan) {
+      this.changes = plan.map(entry => entry.change)
+      this.times = plan.map(entry => entry.time)
+    } else this.changes.length = this.times.length = changes
     PARTS.forEach((name, i) => new Uint8Array(this.e.memory.buffer).set(parts[i], this.at[name]))
     this.findRoutes()
   }

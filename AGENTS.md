@@ -43,6 +43,7 @@ A town in a browser tab whose people live their own days. Blood simulates it, pl
 - Version 1 includes all changes up to the requested tick. Compact links and exported replays go through the same reader. Keep the original replay available if a change fails. Update the version when changing replay semantics.
 - An edit at exactly 06:00 belongs to the following edition. All previous editions remain searchable. `News.run` also observes the first tick at 11:00 from the second week so that names keep track of moves.
 - Undo is a copy of the town and its names from before the change (`save` and `restore` in `city.js`, `words.js` and `ways.js`), so it goes back in time. Whatever new thing a town or its names keep has to be in those copies.
+- The latest named save can reuse the same copies many times in one tab. Restore mutable data without changing the copies. Replay from the link if any undo is missing or the simulation arrays, including undo, would exceed 64 MiB.
 - A name once given never changes. Streets are named by their tiles and not by their number, since a road can split one, and what a change adds gets its name after all the others.
 - **Diaries and the newspaper only tell what really happened.** Each `Memory` is written where the thing happens, never made up later, and each sentence is told from memories, events, changes and the arrays. When something can't be told truly from those, it isn't told.
 - A memory is written with `remember`, which finds the slot. Memories never change what people do, so a town with or without them has the same checksum.

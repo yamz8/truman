@@ -74,7 +74,8 @@ function build(until = 3900, plan = [], target = {}) {
   news = new News(city, words)
   tools.open(city, words)
   paper.open(city, words)
-  catchUp(220)
+  if (book.recent.resume(target.original, tools)) ahead = null
+  else catchUp(220)
   painter.show(city, words)
   pulse.show(city.pulse(), null)
   owed = 0
@@ -185,7 +186,7 @@ function details() {
 
 function bookState() {
   const title = paper.shown?.lead.head ?? (picked ? $("panel-name").textContent : city.count.toLocaleString("en") + " people in " + city.code)
-  return { city, words, hash: currentLink(), title }
+  return { city, words, tools, hash: currentLink(), title }
 }
 
 const middleOf = n => { const b = city.buildings, i = n * B.size; return [b[i + B.x] + b[i + B.w] / 2, b[i + B.y] + b[i + B.h] / 2] }
