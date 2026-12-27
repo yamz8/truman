@@ -3,12 +3,28 @@ import { B, E, EVENT, KIND, MAP, N, P, S, STATE, TICKS_PER_DAY } from "./city.js
 import { clock, hash, weekday } from "./words.js"
 
 const seasons = ["Spring", "Summer", "Autumn", "Winter"]
+const QUARTER_DAY = TICKS_PER_DAY / 4, QUARTERS_PER_SEASON = 14 * 4
+const seasonOf = quarter => Math.floor(quarter / QUARTERS_PER_SEASON) % 4
+const wetChance = [23, 10, 31, 35]
+const rollAt = (seed, quarter) => hash(seed, 401, quarter) % 100
+
+// Each snowfall builds up for six hours, then melts over the next eighteen. Only the
+// seed and time matter, so opening a replay halfway through a thaw gives the same snow.
+function snowCover(seed, quarter, part) {
+  let snow = 0
+  for (let ago = 0; ago < 4 && ago <= quarter; ago++) {
+    if (seasonOf(quarter - ago) !== 3 || rollAt(seed, quarter - ago) >= wetChance[3]) continue
+    snow += ago === 0 ? part : (4 - ago - part) / 3
+  }
+  return Math.min(1, snow)
+}
+
 export function weather(city) {
-  const quarter = Math.floor(city.tick / 3600), season = Math.floor(quarter / 56) % 4
-  const roll = hash(city.seed, 401, quarter) % 100
-  const wet = roll < [23, 10, 31, 35][season]
+  const quarter = Math.floor(city.tick / QUARTER_DAY), season = seasonOf(quarter)
+  const roll = rollAt(city.seed, quarter), wet = roll < wetChance[season]
   const sky = wet ? season === 3 ? "Snow" : "Rain" : roll < 48 ? "Cloudy" : "Clear"
-  return { season, wet, sky, name: seasons[season], gloom: wet ? .72 : sky === "Cloudy" ? .36 : 0 }
+  const snow = snowCover(city.seed, quarter, city.tick % QUARTER_DAY / QUARTER_DAY)
+  return { season, wet, sky, snow, name: seasons[season], gloom: wet ? .72 : sky === "Cloudy" ? .36 : 0 }
 }
 
 export function schedule(city, words) {

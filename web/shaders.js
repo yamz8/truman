@@ -22,7 +22,7 @@ layout(std140) uniform Frame {
   vec4 tide;       // how high the river stands from 0 to 1, whether it stands anywhere, how brown it is, and the beat that guests move to
   vec4 burst;      // the firework that lights the roofs: the tile under it and one over how far it reaches, squared
   vec4 fire;       // the light it gives
-  vec4 weather;    // the season, starting with spring
+  vec4 weather;    // the season, settled snow, chimney smoke and cloud cover
 };
 uniform sampler2D field, glow, grain, litNow, names, drowned, stream;
 const vec2 TOWN = vec2(${MAP.w}., ${MAP.h}.), SPAN = vec2(${FIELD.w / TEXELS}., ${FIELD.h / TEXELS}.);
@@ -52,14 +52,29 @@ out vec4 color;
 float edge(float inside) { return clamp(inside / lens.w + .5, 0., 1.); }
 // The stripes on the ground of a closed street. From far off they run together.
 vec3 barred(vec3 c, vec2 p) { return mix(c, vec3(.96, .88, .83), mix(smoothstep(-.06, .06, abs(fract((p.x + p.y) * 1.3) - .5) - .3), .4, smoothstep(.1, .25, lens.w))); }
-vec3 lightAt(vec2 p) { return sky.rgb + sun.rgb + lamplight(p) + firelight(p); }
-// Deep and shallow water with slow glints, brighter where a lamp is near.
+// The same cloud passes over the trees, streets and roofs, leaving the lamps alone.
+vec3 directAt(vec2 p) {
+  if (sky.a == 1.) return sun.rgb;
+  float cloud = texture(grain, p * .0028 - vec2(.0017, .0007) * sun.a).r;
+  return sun.rgb * (1. - (.19 + weather.w * .59) * smoothstep(.59 - .27 * weather.w, .72, cloud));
+}
+vec3 lightAt(vec2 p) { return sky.rgb + directAt(p) + lamplight(p) + firelight(p); }
+// Ripples break the glints into short strokes. At night they pick up the lights of both banks.
 vec3 waterAt(vec2 p, float depth) {
-  float one = texture(grain, p * .031 + vec2(sun.a * .0021, sun.a * .0013)).r, two = texture(grain, p * .043 - vec2(sun.a * .0017, -sun.a * .0011)).r;
-  vec3 c = mix(vec3(.43, .76, .75), vec3(.16, .50, .60), depth);
-  float glint = smoothstep(.028, .0, abs(one - two)) * smoothstep(.45, .8, texture(grain, p * .012).r + .2);
-  c += glint * vec3(.12, .14, .13) * (1. - smoothstep(.09, .2, lens.w) * .6);
-  return c * (sky.rgb + sun.rgb + firelight(p)) + lamplight(p) * vec3(.42, .34, .26);
+  vec2 wind = vec2(.003, .002) * sun.a;
+  float swell = texture(grain, p * .018 - wind).r;
+  float ripple = texture(grain, p * vec2(.038, .23) - wind * 3. + swell * .19).r;
+  float glint = smoothstep(.62, .76, ripple) * smoothstep(.37, .66, swell);
+  vec3 c = mix(vec3(.41, .80, .77), vec3(.105, .46, .60), depth);
+  c += vec3(.15, .26, .20) * (swell + ripple * .5 - .69);
+  c *= sky.rgb + directAt(p) + firelight(p);
+  c += mix(vec3(.34, .32, .24), vec3(.21, .29, .43), sky.a) * glint * (1. - weather.w);
+  if (sky.a > 0.) {
+    vec2 q = p + vec2(ripple - .5, swell - .5) * .9, reach = vec2(.12, 1.65 + 1.45 * ripple);
+    vec3 banks = max(lamplight(q - reach), lamplight(q + reach));
+    c += lamplight(q) * .55 + banks * (.06 + .63 * smoothstep(.53, .75, ripple));
+  }
+  return c;
 }
 // The river in flood: brown, in long streaks that run with it. The foam is how much breaks the water here.
 // The streaks drift for a while and start again, two sets by turns, so that they never tear where the river bends.
@@ -115,11 +130,16 @@ void main() {
   c = mix(c, vec3(.46, .64, .44), f.a * .62);
   if (weather.x == 1.) c *= vec3(.92, .98, .87);
   if (weather.x == 2.) c *= vec3(1.13, .92, .74);
-  if (weather.x == 3.) c = mix(c, vec3(.92, .95, .98), .7 + broad * .22);
+  if (weather.x == 3.) c = mix(c, vec3(.73, .78, .73), .53);
   vec3 light = lightAt(at);
   // The bank: sand, then a pale line where the water laps at it.
   float wet = (f.r - .5) * 1.55;
   c = mix(c, vec3(.92, .86, .68), edge(wet + .24 + (fine - .5) * .12));
+  // Snow gathers in drifts. The water keeps the very edge of the bank clear.
+  if (weather.y > 0.) {
+    float drift = smoothstep(.38, 1.05, weather.y + broad * .52 + fine * .17 - .18);
+    c = mix(c, vec3(.88, .94, .99) * (.93 + .1 * fine), drift * (1. - smoothstep(-.24, -.04, wet)));
+  }
   c *= light;
   if (wet > -.2) {
     vec3 w = waterAt(at, smoothstep(.45, .98, f.b));
@@ -255,7 +275,12 @@ void main() {
     alpha = look.x * smoothstep(1., .1, length(p / half_)) * (.75 + .5 * texture(grain, at * .5).r);
     color = vec4(c * lightAt(at) * alpha, alpha);
     return;
-  } else if (fill == 7) c *= 1. + .035 * near * sign(sin((at.x + at.y) * 5.5)) - .1 * edge(.05 - inside);
+  } else if (fill == 7) {
+    if (weather.x == 2.) c *= vec3(1.12, .93, .75);
+    if (weather.x == 3.) c = mix(c, vec3(.73, .78, .73), .55);
+    c *= 1. + .035 * near * sign(sin((at.x + at.y) * 5.5)) - .1 * edge(.05 - inside);
+  }
+  if (weather.y > 0. && (fill == 6 || fill == 7)) c = mix(c, vec3(.84, .90, .93), weather.y * (.72 + .25 * texture(grain, at * .1).r));
   color = vec4(c * lightAt(at) * alpha, alpha);
 }`]
 
@@ -310,9 +335,15 @@ void main() {
   float px = lens.w, close = smoothstep(.12, .05, px);
   int fill = int(look.x);
   float slant = min(1.45, max(0., dot(facing, toSun.xyz)) / toSun.z);
-  vec3 light = sky.rgb * (.84 + .16 * facing.z) + sun.rgb * slant + lamplight(at) * (fill < 0 ? .6 : .2);
+  vec3 light = sky.rgb * (.84 + .16 * facing.z) + directAt(at) * slant + lamplight(at) * (fill < 0 ? .6 : .2);
   if (fire.a > 0.) light += firelight(at) * (.35 + 1.1 * max(0., dot(facing, normalize(vec3(burst.xy - at, 3.5)))));
   vec3 c = base * light;
+  // A gable sheds snow at the eaves. Paint the panes last so the warm windows stay visible.
+  if (weather.y > 0. && (fill == 1 || fill == 2 || fill == 5)) {
+    float edgeMelt = fill == 1 ? .55 * (1. - on.y) : .17;
+    float layer = smoothstep(.14, .78, weather.y - edgeMelt + (texture(grain, at * .17).r - .5) * .85);
+    c = mix(c, vec3(.93, .96, 1.) * light, layer * .62);
+  }
   if (fill < 0) {
     // Walls, with a row of windows on every floor.
     if (look.y > 0.) {
@@ -325,7 +356,7 @@ void main() {
     // Rows of tiles, a pale ridge, and a window or two in the slope.
     float up = on.y * slope;
     c *= 1.03 - .12 * close * smoothstep(.32, .5, abs(fract(up * 6.) - .5));
-    c += base * light * .16 * edge(up - slope + .05);
+    c *= 1. + .16 * edge(up - slope + .05);
     float roll = hash(uvec2(ivec2(int(on.x / .74) + 3, int(look.z) * 5 + int(facing.x * 2. + facing.y * 3.) + 9)));
     vec2 e = vec2(.16, .14) - abs(vec2((fract(on.x / .74) - .5) * .74, up - slope * .48));
     if (slope > .45 && roll < .6) c = mix(c, pane(light, vec2(floor(on.x / .74), 1.)), edge(min(e.x, e.y)));
@@ -420,8 +451,21 @@ flat in vec2 look;
 flat in float radius;
 void main() {
   float r = length(q), high = sqrt(max(0., 1. - r * r));
-  vec3 c = base, light = sky.rgb + sun.rgb + lamplight(at) * .45 + firelight(at);
+  vec3 c = base, light = sky.rgb + directAt(at) + lamplight(at) * .45 + firelight(at);
   float bright = dot(vec3(q, high), toSun.xyz) * min(1., (sun.r + sun.g) * 2.), alpha;
+  // A tree's number decides how it blossoms in spring and turns in autumn.
+  // The pines stay green under their caps of snow.
+  if (look.x <= 1.) {
+    if (c.r > c.g) c = vec3(.46, .66, .35);
+    if (look.x == 0.) {
+      if (weather.x == 0. && (base.r > base.g || look.y < .08)) {
+        c = mix(vec3(.88, .47, .60), vec3(1., .83, .78), fract(look.y * 59.));
+        if (lens.w < .075) c += vec3(.13) * smoothstep(.58, .71, texture(grain, at * 1.8).r);
+      } else if (weather.x == 1.) c *= vec3(.79, .93, .91);
+      else if (weather.x == 2.) c = mix(vec3(.73, .20, .13), vec3(1., .77, .24), look.y);
+      else if (weather.x == 3.) c = mix(c, vec3(.52, .39, .31), .62);
+    }
+  }
   if (look.x == 3.) {
     // A round tent: twelve strips of canvas that meet at a golden knob, each lit as it faces the sun, and all from inside at night.
     float turn = atan(q.y, q.x), strip = floor(turn * 1.90986 + .5), side = strip / 1.90986;
@@ -443,9 +487,36 @@ void main() {
     } else if (look.x == 1.) c *= .74 + .22 * bright + .2 * smoothstep(.75, .1, r) + .1 * sin(turn * 11. + look.y * 100.) * r;
     else c = mix(c, vec3(1., .98, .93), step(.5, fract(turn / 1.5708 + look.y)) * .85) * (.86 + .2 * bright) * (1. - .2 * smoothstep(.1, .04, r));
   }
-  if (look.x == 0. && weather.x == 2.) c = mix(c, vec3(.88,.31,.1) + vec3(.03,.32,.05) * fract(look.y * 15.), .75) * (.91 + .16 * bright);
-  if (look.x <= 1. && weather.x == 3.) c = mix(c, vec3(.91,.94,.97), .35 + .38 * high);
+  if (look.x <= 1. && weather.y > 0.) {
+    float cover = smoothstep(.55, 1.33, high + weather.y * .78 + .1 * bright - .24 * look.y);
+    c = mix(c, vec3(.88, .92, .96) * (.93 + .12 * bright), cover * .82);
+  }
   color = vec4(c * light * alpha, alpha);
+}`]
+
+// A plume is five wisps at staggered ages. Their source is an occupied home's chimney.
+export const SMOKE = [`${VERTEX}
+out vec2 q;
+flat out float opacity;
+void main() {
+  if (texelFetch(litNow, ivec2(int(a.w), 0), 0).r == 0.) {
+    gl_Position = vec4(2., 2., 2., 1.);
+    return;
+  }
+  float phase = hash(uvec2(uint(a.w), 57u));
+  float age = fract(sun.a * .24 + phase + float(gl_VertexID / 6) * .2);
+  q = QUAD[gl_VertexID % 6] * 2. - 1.;
+  float radius = .1 + .38 * age;
+  vec2 rise = turn.y == 0. ? vec2(0., -1.) : vec2(-1., 0.);
+  vec2 wind = vec2(.88, -.23) * (age + .17 * sin(sun.a * 2. + phase * 41. - age * 7.));
+  gl_Position = project(a.xy + (rise + wind) * age + q * radius, a.z);
+  opacity = weather.z * .68 * smoothstep(0., .12, age) * (1. - smoothstep(.18, 1., age));
+}`, `${FRAGMENT}
+in vec2 q;
+flat in float opacity;
+void main() {
+  float a = opacity * (1. - smoothstep(.1, 1., dot(q, q)));
+  color = vec4(mix(vec3(.99, .97, .90), vec3(.58, .62, .78), sky.a) * a, a);
 }`]
 
 // What lamps and lit windows throw on the ground, drawn on a small picture of the whole town.

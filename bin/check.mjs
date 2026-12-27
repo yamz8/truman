@@ -70,3 +70,4 @@ for (const count of [1000, 10000, 50000]) {
 if (slow && !process.argv.includes("--correctness-only")) throw new Error("10,000 people take more than 2 ms a tick.")
 await import("./replay-check.mjs")
 await import("./bridge-check.mjs")
+await import("./season-check.mjs")

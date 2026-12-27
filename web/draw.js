@@ -4,7 +4,7 @@ import { CLIMB, fireworks, grown, keepOut, LIGHT, MANY_SPARKS } from "./fair.js"
 import { hash } from "./words.js"
 import { lightAt } from "./light.js"
 import { lookOf, SKIN } from "./look.js"
-import { FAIR_SIZES, FIELD, layOut, MAX_BUILDINGS, NAME, PATCH, RISING, SIZES } from "./town.js"
+import { FAIR_SIZES, FIELD, layOut, MAX_BUILDINGS, NAME, PATCH, placeWalkers, RISING, SIZES } from "./town.js"
 import * as SHADERS from "./shaders.js"
 
 // How long the picture of the town may stand while the view does, in milliseconds, and in how many strips a new one is
@@ -209,9 +209,11 @@ export class Painter {
       this.lane[i] = MAP.unit * (0.36 - 0.24 * (hash(seed, 12, i) / 2 ** 32) ** (count > 5000 ? 1 : 2.5))
       this.#from[i * 2] = this.#to[i * 2] = p[k]
       this.#from[i * 2 + 1] = this.#to[i * 2 + 1] = p[k + 1]
+      if (p[k + P.walking]) continue
       this.#aside[i * 2] = town.entries[place * 2] + this.#apart(i)
       this.#aside[i * 2 + 1] = town.entries[place * 2 + 1] + this.#apart(i)
     }
+    placeWalkers(city, this.lane, this.#aside)
     this.lit = new Uint8Array(MAX_BUILDINGS)
     this.litAt = this.drawnAt = -Infinity
     gl.bindVertexArray(this.crowd)
@@ -698,6 +700,8 @@ export class Painter {
       if (fair?.open && fair.dances) { x += sway * Math.sin(beat * (0.08 + 0.03 * (i % 5)) + i); y += sway * 0.7 * Math.cos(beat * (0.07 + 0.03 * (i % 3)) + i) }
       if (x < view[0] || x > view[2] || y < view[1] || y > view[3]) continue
       let hx = dx + mx, hy = dy + my
+      // An unmoving walker faces along the pavement with the street on their left.
+      if (out && !hx && !hy) { hx = ay; hy = -ax }
       const long = Math.sqrt(hx * hx + hy * hy)
       if (long > 0.5) { hx = hx / long * 127; hy = hy / long * 127 } else if (lookX || lookY) { const far = Math.hypot(lookX, lookY); hx = lookX / far * 127; hy = lookY / far * 127 } else if (out) { hx = 0; hy = 127 } else { hx = 127 * Math.sin(i); hy = 127 * Math.cos(i) }
       floats[n * 3] = x
@@ -708,8 +712,11 @@ export class Painter {
     this.shown = n
   }
 
-  // How many of the lights of every building are on: more when more people are in, fewer when it's late.
-  #lights(tick) {
+  // Occupied homes can send up smoke by day too. Only draw the map of lamp glows after dusk.
+  #shine(light, now) {
+    if (now - this.litAt <= 200) return
+    this.litAt = now
+    const { tick } = this.city
     const { gl, lit, room } = this, b = this.city.buildings, hour = tick % 14400 / 600, asleep = hour > 22.5 || hour < 5.5 ? 0.45 : 1
     for (let n = 0, i = 0; n < room.length; n++, i += B.size) {
       const inside = b[i + B.inside]
@@ -717,6 +724,7 @@ export class Painter {
     }
     gl.activeTexture(gl.TEXTURE3)
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, MAX_BUILDINGS, 1, gl.RED, gl.UNSIGNED_BYTE, lit)
+    if (!light.lamps) return
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.glowTarget)
     gl.viewport(0, 0, FIELD.w, FIELD.h)
     gl.clearColor(0, 0, 0, 1)
@@ -749,7 +757,9 @@ export class Painter {
     frame.set([...view, lean, 0.999 - deep, deep, 1 / scale, ...light.sky, light.lamps, ...light.sun, seconds % 5000, ...light.toSun, density,
       ...light.cast, dot * Math.min(1.7, Math.max(1, scale / 14 / density) ** 0.5), light.lamps,
       this.#level, this.#level || wet ? 1 : 0, Math.max(this.#level, wet ? 0.5 : 0), calm.matches ? 0 : beat, ...burst])
-    frame[40] = sky.season
+    // Individual plumes disappear into the roofs when the camera pulls back.
+    const smoke = Math.max(0, Math.min(1, (camera.scale - 10) / 14)) * [.58, 0, .72, 1][sky.season]
+    frame.set([sky.season, sky.snow, smoke, sky.gloom], 40)
     gl.bufferSubData(gl.UNIFORM_BUFFER, 0, frame)
 
     const query = this.measure && this.timer && !this.query ? gl.createQuery() : null
@@ -781,6 +791,11 @@ export class Painter {
       gl.bindBuffer(gl.ARRAY_BUFFER, this.crowdBuffer)
       gl.bufferData(gl.ARRAY_BUFFER, this.floats, gl.STREAM_DRAW, 0, this.shown * 3)
       gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, this.shown)
+      gl.disable(gl.DEPTH_TEST)
+    }
+    if (smoke) {
+      gl.enable(gl.DEPTH_TEST)
+      this.#paint("SMOKE", "chimneys", 30)
       gl.disable(gl.DEPTH_TEST)
     }
     if (this.#fairs.size) {
@@ -845,12 +860,6 @@ export class Painter {
     const within = (v, most) => Math.max(0, Math.min(most, v))
     return [within(Math.floor(Math.min(...xs)), width), within(Math.floor(Math.min(...ys)), height), within(Math.ceil(Math.max(...xs)), width), within(Math.ceil(Math.max(...ys)), height)]
   }
-  // Has the lamps and the windows shine on the ground as they do by now.
-  #shine(light, now) {
-    if (light.lamps > 0 && now - this.litAt > 200) { this.#lights(this.city.tick); this.litAt = now }
-    if (light.lamps === 0) this.litAt = -Infinity
-  }
-
   // Draws all that stands still on a part of the stage. With few `tiles` to a pixel small things are big enough to see.
   #town(light, tiles, x0, y0, x1, y1) {
     const { gl, canvas } = this, close = tiles < 0.075

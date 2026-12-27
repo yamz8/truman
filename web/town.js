@@ -3,7 +3,7 @@
 // All of it is measured in tiles, and made once for a town. After a change only what is new or gone
 // is laid out again. Every lot, street and tree takes its random numbers from what it is, never from
 // how many came before it, so the rest of the town stays as it was.
-import { B, EVENT, KIND, MAP, N, S, TILE } from "./city.js"
+import { B, EVENT, KIND, MAP, N, P, S, TILE } from "./city.js"
 import { festival, grounds, market, places } from "./fair.js"
 import { hash } from "./words.js"
 
@@ -30,12 +30,26 @@ const LEAVES = [0x5f9a63, 0x6fa866, 0x4f8a5e, 0x82b36a, 0x5a9a78, 0x74a95a]
 const GARDENS = [0xb5cf8f, 0xaac988, 0xbfd39a, 0xb0cc94, 0xc4d6a0]
 
 // The sorts of things a building or a street is made of, and how many numbers each takes.
-export const SIZES = { patches: 8, blocks: 12, small: 12, tops: 8, glows: 8, bulbs: 8, signs: 8 }
+export const SIZES = { patches: 8, blocks: 12, small: 12, tops: 8, glows: 8, bulbs: 8, signs: 8, chimneys: 4 }
 const empty = () => Object.fromEntries(Object.keys(SIZES).map(name => [name, []]))
 // Trees stand on a grid of tiles that goes on into the country around the town, at most one on each.
 // The sorts that a festival or a market is made of: `lights` are those that hang overhead.
 export const FAIR_SIZES = { patches: 8, blocks: 12, tops: 8, glows: 8, lights: 8 }
 const WOODS = { x: 1 - PAD, y: 1 - PAD, w: MAP.w + PAD * 2 - 2, h: MAP.h + PAD * 2 - 2 }
+
+// A paused town has no previous frame to show which way somebody walks. Put them on
+// the right of the street they are on, even if their destination's door is on the left.
+export function placeWalkers(city, lane, aside) {
+  const { people: p, streets, nodes, buildings } = city
+  for (let i = 0, k = 0; i < city.count; i++, k += P.size) {
+    if (!p[k + P.walking]) continue
+    const s = p[k + P.street] * S.size, a = streets[s + S.a], b = streets[s + S.b], ahead = p[k + P.ahead]
+    const forward = ahead < 0 ? buildings[p[k + P.place] * B.size + B.along] > p[k + P.along] : ahead === b
+    const level = nodes[a * N.size + N.y] === nodes[b * N.size + N.y], side = forward ? lane[i] : -lane[i]
+    aside[i * 2] = level ? 0 : -side
+    aside[i * 2 + 1] = level ? side : 0
+  }
+}
 
 // `lettered[n]` is how wide the name of street `n` came out, in pixels.
 export function layOut(city, seed, words, lettered) {
@@ -92,6 +106,7 @@ export function layOut(city, seed, words, lettered) {
       if (deep - v1 > 1.3 && right - left > 1.6) block(chance() < 0.5 ? box(left, v1 - 0.6, left + 0.85, v1 + 0.6) : box(right - 0.85, v1 - 0.6, right, v1 + 0.6), 0, high * 0.9, roof, wall, { rise: 0.3, ridge: level ? 1 : 0, fill: ROOF.tiles, glass: 1, owner: n })
       const [cx, cy] = l.at(left + (right - left) * between(0.2, 0.8), front + (v1 - front) * 0.62)
       block([cx - 0.09, cy - 0.09, cx + 0.09, cy + 0.09], high, high + 0.62, 0x8d5a4c, 0xa66f5d)
+      part.chimneys.push(cx, cy, high + 0.62, n)
     }
     if (tiny) return
     for (const u of [0.09, wide - 0.09]) if (chance() < 0.6) block(box(u - 0.06, 0.15, u + 0.06, deep - 0.12), 0, 0.14, 0x5f9561, 0x4d8052, { fill: ROOF.hedge }, "small")
@@ -420,7 +435,9 @@ export function layOut(city, seed, words, lettered) {
     tree: tile => woods.subarray(tile * SIZES.tops, (tile + 1) * SIZES.tops),
     // Everything of one sort in one list, but for the buildings and the trees in `apart`.
     all(sort, apart) {
-      const parts = [...lots.filter((_, n) => !(apart.lots.has(n) && RISING.has(sort))), ...roads].map(part => part[sort])
+      // Smoke waits for a new chimney to finish rising.
+      const separate = RISING.has(sort) || sort === "chimneys"
+      const parts = [...lots.filter((_, n) => !separate || !apart.lots.has(n)), ...roads].map(part => part[sort])
       let size = parts.reduce((sum, items) => sum + items.length, 0)
       if (sort === "tops") for (let at = 2; at < woods.length; at += SIZES.tops) if (woods[at]) size += SIZES.tops
       const list = new Float32Array(size)
