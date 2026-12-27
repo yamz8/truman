@@ -36,7 +36,7 @@ priv const NEAR_ENOUGH: i32 = 45 * TICKS_PER_MINUTE
 /// Nobody sets out for the last hour of a festival. Who is there may go home during it, and doesn't come back.
 priv const LAST_HOUR: i32 = HOUR
 /// Who has more than this at home has no need of the market.
-priv const WELL_STOCKED: i32 = 750
+priv const WELL_STOCKED: i32 = 850
 
 /// A random state for one thing about the events of a town, which `number` tells apart from others of its kind.
 priv fn event_dice(seed: u32, dice: u32, number: i32) -> u32 { seed_stream(seed, EVENT_STREAM + dice * 0x100_0000 + number.to_u32()) }
@@ -86,7 +86,7 @@ priv fn plan_park_events(mut events: [Event], buildings: [Building], seed: u32, 
     }
     let habit: u32 = event_dice(seed, MARKET_DICE, 0)
     // More often on a Saturday or a Sunday, when most people have the time.
-    let days: [i32; 8] = [1, 2, 3, 4, 5, 5, 6, 6]
+    let days: [i32; 8] = [2, 3, 4, 5, 5, 5, 6, 6]
     if day % 7 == days[random_between(mut habit, 0, 8).to_u64()] {
         let starts: i32 = midnight + 8 * HOUR - random_between(mut habit, 0, 3) * QUARTER
         // Not in the park where most festivals are.
@@ -179,7 +179,7 @@ priv fn wet_bridges(mut streets: [Street], seed: u32, level: i32) -> bool {
 
 /// How long the event in `e` still goes on when person `p` gets there, or -1 when they can't, it is too far, or they would be there before it starts.
 priv fn left_of(e: Event, p: Person, streets: [Street], buildings: [Building], dist: [u16], nodes: u64, tick: i32) -> i32 {
-    // In an hour from now anybody is where they want to be.
+    // Nobody goes as far as an hour's walk, so before that it is too early to set out.
     if e.state == OVER || e.starts - tick > HOUR { return -1 }
     let way: i32 = trip(p, p.place, e.place, streets, buildings, dist, nodes)
     // People allow for a crowd on the way. Without one they are there sooner.
