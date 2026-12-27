@@ -7,8 +7,11 @@ import { lookOf, SKIN } from "./look.js"
 import { FAIR_SIZES, FIELD, layOut, MAX_BUILDINGS, NAME, PATCH, RISING, SIZES } from "./town.js"
 import * as SHADERS from "./shaders.js"
 
-// How long the picture of the town may stand while the view does, in milliseconds.
-const REDRAW = 70
+// How long the picture of the town may stand while the view does, in milliseconds, and in how many strips a new one is
+// drawn, one each frame. All of it at once takes a small graphics chip longer than a frame has, and every redraw would show as a hitch.
+const REDRAW = 70, STRIPS = 4
+// How far around a fair its roofs, its shade and what stands there may reach, in tiles, and how high.
+const AROUND = 1.6, HIGH = 2.2
 // How long a building takes to go up or down, and its dust to settle, in milliseconds.
 const RISE = 700, SINK = 380, DUST = 1100
 // How long the water takes to run over a bridge, or off it, in milliseconds.
@@ -61,8 +64,11 @@ export class Painter {
     this.programs = Object.fromEntries(Object.entries(SHADERS).map(([name, [vertex, fragment]]) => [name, program(gl, name, vertex, fragment)]))
     this.frame = new Float32Array(40)
     this.frameBuffer = gl.createBuffer()
-    gl.bindBufferBase(gl.UNIFORM_BUFFER, 0, this.frameBuffer)
-    gl.bufferData(gl.UNIFORM_BUFFER, this.frame.byteLength, gl.DYNAMIC_DRAW)
+    this.stripBuffer = gl.createBuffer()
+    for (const buffer of [this.stripBuffer, this.frameBuffer]) {
+      gl.bindBufferBase(gl.UNIFORM_BUFFER, 0, buffer)
+      gl.bufferData(gl.UNIFORM_BUFFER, this.frame.byteLength, gl.DYNAMIC_DRAW)
+    }
     this.corners = gl.createBuffer()
     gl.bindBuffer(gl.ARRAY_BUFFER, this.corners)
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(CORNERS), gl.STATIC_DRAW)
@@ -246,7 +252,8 @@ export class Painter {
   // Looks up what happens in the town: which fairs stand in its parks, or go up or come down, and how high the river is.
   #happen(now) {
     const { city, town, isPark } = this, events = city.events, buildings = city.buildings, streets = city.streets, fairs = this.#fairs, on = new Set()
-    let packed = true, rose = 0
+    const standing = fairs.size > 0, changed = []
+    let rose = 0
     this.#level = 0
     for (let at = 0; at < events.length; at += E.size) {
       const [kind, n, told, starts, ends, state, , level] = events.subarray(at, at + E.size), times = { told, starts, ends }
@@ -267,15 +274,20 @@ export class Painter {
       // Up as far as its hour says, and gone as fast as its park when that is cleared away under it. The event then ends at
       // once, even one that was to begin later, so this goes by the hours it had.
       const left = fair.cleared ? Math.max(0, 1 - ((now - fair.cleared) / SINK) ** 2) : 1, parts = fair.pieces.map(({ order }) => left * Math.max(0, grown(order, city.tick, fair.times)))
-      if (parts.some((part, i) => part !== fair.parts[i])) { fair.parts = parts; packed = false }
+      if (parts.some((part, i) => part !== fair.parts[i])) { fair.parts = parts; changed.push(fair.rect) }
       if (!cleared) isPark[n] = 2
     }
-    for (const [key, { n }] of fairs) if (!on.has(key)) {
+    for (const [key, { n, rect }] of fairs) if (!on.has(key)) {
       fairs.delete(key)
       if (isPark[n]) isPark[n] = 1
-      packed = false
+      changed.push(rect)
     }
-    if (!packed) this.#pitch()
+    if (changed.length) {
+      this.#pitch()
+      this.pitched = { rects: new Set([...this.pitched?.rects ?? [], ...changed]), at: now }
+    }
+    // With the first fair or without the last one, all depths are others: see `low` in draw.
+    if (standing !== fairs.size > 0) this.drawnAt = -Infinity
 
     // A bridge is shut first, and has its sign. The water comes over it from the middle once everybody has got off, and leaves it the other way round.
     const wet = this.#wet, since = this.settled ? now : -Infinity, shut = []
@@ -315,7 +327,7 @@ export class Painter {
       })
       this.#layer(`fair-${sort}`, new Float32Array(all), size / 4)
     }
-    this.drawnAt = this.litAt = -Infinity
+    this.litAt = -Infinity
   }
   // Draws the picture of where the river stands on bridges, and which lots it goes round.
   #soak(now) {
@@ -389,10 +401,10 @@ export class Painter {
     pace.ticks = 0
   }
 
-  // Three pictures the size of the page. The town is drawn on `stage` with two samples to a pixel,
+  // The pictures the size of the page. The town is drawn on `stage` with two samples to a pixel,
   // which smooths the edges of roofs and shade; four cost twice as much and look hardly better.
-  // `kept` holds the result. Every frame `now` takes a copy of that and gets the people on top. The
-  // two share their depth, so buildings still hide people.
+  // `kept` holds the result, and `next` the one that comes after it, strip by strip. Every frame `now` takes a copy of what
+  // is kept and gets the people on top. It shares the depth of `kept`, so buildings still hide people, and there is one for each.
   #size(width, height) {
     const { gl, canvas } = this, samples = Math.min(2, gl.getInternalformatParameter(gl.RENDERBUFFER, gl.RGB8, gl.SAMPLES)[0])
     canvas.width = width
@@ -414,15 +426,18 @@ export class Painter {
       gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_STENCIL_ATTACHMENT, gl.RENDERBUFFER, depth)
       return made
     }
-    const depth = part(gl.DEPTH24_STENCIL8, 0)
-    this.pictures = [this.stage, this.kept, this.now] = [picture(samples, part(gl.DEPTH24_STENCIL8, samples)), picture(0, depth), picture(0, depth)]
+    this.stage = picture(samples, part(gl.DEPTH24_STENCIL8, samples))
+    ;[this.kept, this.next] = [0, 1].map(() => { const depth = part(gl.DEPTH24_STENCIL8, 0); return { town: picture(0, depth), now: picture(0, depth) } })
+    this.pictures = [this.stage, ...[this.kept, this.next].flatMap(({ town, now }) => [town, now])]
     this.drawnAt = -Infinity
   }
-  #copy(from, to, what) {
-    const { gl, canvas: { width, height } } = this
+  #copy(from, to, what, x0 = 0, y0 = 0, x1 = this.canvas.width, y1 = this.canvas.height) {
+    const { gl } = this
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, from)
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, to)
-    gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, what, gl.NEAREST)
+    gl.blitFramebuffer(x0, y0, x1, y1, x0, y0, x1, y1, what, gl.NEAREST)
+    // The stage always starts empty. A phone, which draws in tiles, needn't write it to memory and read it back when told so.
+    if (from === this.stage) gl.invalidateFramebuffer(gl.READ_FRAMEBUFFER, [gl.COLOR_ATTACHMENT0, gl.DEPTH_STENCIL_ATTACHMENT])
   }
   // Letters the names of the streets that have none on the picture yet, one above the other, and
   // notes how wide each came out. There is room for some more, since a town can get new streets.
@@ -661,18 +676,21 @@ export class Painter {
 
     const query = this.measure && this.timer && !this.query ? gl.createQuery() : null
     if (query) gl.beginQuery(this.timer.TIME_ELAPSED_EXT, query)
+    this.#move(now)
+    this.#blow(now)
     // While the view stands still only the people move from frame to frame. The light and the water
     // are slow, so the town itself is drawn again only so often. While the view moves there is
     // nothing to keep, and the people go straight on the stage.
-    const on = moved ? this.stage : this.now
-    this.#move(now)
-    this.#blow(now)
-    if (moved || now - this.drawnAt > REDRAW) {
-      this.#town(light, 1 / scale < 0.075, now)
-      if (!moved) this.#copy(this.stage, this.kept, gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
+    if (moved || this.drawnAt === -Infinity) {
+      this.#shine(light, now)
+      this.#town(light, 1 / scale, 0, 0, width, height)
+      if (!moved) this.#copy(this.stage, this.kept.town, gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
       this.drawnAt = moved ? -Infinity : now
-    }
-    if (!moved) this.#copy(this.kept, this.now, gl.COLOR_BUFFER_BIT)
+      this.strips = null
+    } else this.#renew(light, 1 / scale, now)
+    this.pitched = this.strips && this.pitched
+    if (!moved) this.#copy(this.kept.town, this.kept.now, gl.COLOR_BUFFER_BIT)
+    const on = moved ? this.stage : this.kept.now
     gl.bindFramebuffer(gl.FRAMEBUFFER, on)
     gl.viewport(0, 0, width, height)
     gl.enable(gl.BLEND)
@@ -704,16 +722,67 @@ export class Painter {
     }
   }
 
-  // Draws all that stands still. `close` is when small things are big enough to see.
-  #town(light, close, now) {
-    const { gl, canvas } = this
+  // Draws the next strip of the next picture of the town, and shows it when it's whole.
+  #renew(light, tiles, now) {
+    const { gl, canvas: { width, height } } = this, both = gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT
+    if (!this.strips && now - this.drawnAt > REDRAW) {
+      this.#shine(light, now)
+      // All strips have the light and the water of the first one.
+      gl.bindBuffer(gl.UNIFORM_BUFFER, this.stripBuffer)
+      gl.bufferSubData(gl.UNIFORM_BUFFER, 0, this.frame)
+      this.strips = { light, done: 0 }
+      this.drawnAt = now
+    }
+    let again = this.pitched?.at === now
+    if (this.strips) {
+      const { strips } = this, [y0, y1] = [strips.done, ++strips.done].map(n => Math.round(height * n / STRIPS))
+      gl.bindBufferBase(gl.UNIFORM_BUFFER, 0, this.stripBuffer)
+      this.#town(strips.light, tiles, 0, y0, width, y1)
+      gl.bindBufferBase(gl.UNIFORM_BUFFER, 0, this.frameBuffer)
+      this.#copy(this.stage, this.next.town, both, 0, y0, width, y1)
+      if (strips.done === STRIPS) {
+        ;[this.kept, this.next] = [this.next, this.kept]
+        // What grew at a fair since the first strip isn't on all of them.
+        again ||= Boolean(this.pitched)
+        this.strips = null
+      }
+    }
+    // A fair goes up and comes down in every frame. Only its own part of the picture is drawn again for that.
+    if (again) for (const rect of this.pitched.rects) {
+      const [x0, y0, x1, y1] = this.#reach(rect, light.cast)
+      if (x0 >= x1 || y0 >= y1) continue
+      this.#town(light, tiles, x0, y0, x1, y1)
+      this.#copy(this.stage, this.kept.town, both, x0, y0, x1, y1)
+    }
+  }
+  // The part of the screen that a fair on `rect` can show in, with its shade, in pixels from the bottom left.
+  #reach([x0, y0, x1, y1], cast) {
+    const { frame: f, canvas: { width, height } } = this, xs = [], ys = []
+    for (const x of [x0 - AROUND, x1 + AROUND]) for (const y of [y0 - AROUND, y1 + AROUND]) for (const [z, fall] of [[0, 0], [HIGH, 0], [0, HIGH]]) {
+      // As `project` in shaders.js.
+      const dx = x + cast[0] * fall - f[4], dy = y + cast[1] * fall - f[5], w = 1 - z * f[8]
+      xs.push(((f[0] * dx + f[2] * dy) / w + f[6] + 1) / 2 * width)
+      ys.push(((f[1] * dx + f[3] * dy) / w + f[7] + 1) / 2 * height)
+    }
+    const within = (v, most) => Math.max(0, Math.min(most, v))
+    return [within(Math.floor(Math.min(...xs)), width), within(Math.floor(Math.min(...ys)), height), within(Math.ceil(Math.max(...xs)), width), within(Math.ceil(Math.max(...ys)), height)]
+  }
+  // Has the lamps and the windows shine on the ground as they do by now.
+  #shine(light, now) {
     if (light.lamps > 0 && now - this.litAt > 200) { this.#lights(this.city.tick); this.litAt = now }
     if (light.lamps === 0) this.litAt = -Infinity
+  }
+
+  // Draws all that stands still on a part of the stage. With few `tiles` to a pixel small things are big enough to see.
+  #town(light, tiles, x0, y0, x1, y1) {
+    const { gl, canvas } = this, close = tiles < 0.075
     const blocks = shader => { this.#paint(shader, "blocks", 18); this.#paint(shader, "fair-blocks", 18); if (close) this.#paint(shader, "small", 18) }
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.stage)
     gl.viewport(0, 0, canvas.width, canvas.height)
     gl.depthMask(true)
     gl.clear(gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT)
+    gl.enable(gl.SCISSOR_TEST)
+    gl.scissor(x0, y0, x1 - x0, y1 - y0)
     // Buildings first: they hide a third of the ground, which then needn't be worked out.
     gl.disable(gl.BLEND)
     gl.enable(gl.DEPTH_TEST)
@@ -744,6 +813,7 @@ export class Painter {
     this.#paint("TOP", "fair-tops")
     this.#paint("BULB", "bulbs")
     gl.disable(gl.DEPTH_TEST)
+    gl.disable(gl.SCISSOR_TEST)
   }
 }
 
