@@ -1,16 +1,22 @@
 // Draws a city with WebGL2: the town as it was laid out once, and the light and the people anew every frame.
-import { B, KIND, MAP, P, seedOf } from "./city.js"
+import { B, E, EVENT, KIND, MAP, P, S, seedOf, STATE } from "./city.js"
+import { CLIMB, fireworks, grown, keepOut, LIGHT, MANY_SPARKS } from "./fair.js"
 import { hash } from "./words.js"
 import { lightAt } from "./light.js"
 import { lookOf, SKIN } from "./look.js"
-import { FIELD, layOut, MAX_BUILDINGS, NAME, PATCH, RISING, SIZES } from "./town.js"
+import { FAIR_SIZES, FIELD, layOut, MAX_BUILDINGS, NAME, PATCH, RISING, SIZES } from "./town.js"
 import * as SHADERS from "./shaders.js"
-
 
 // How long the picture of the town may stand while the view does, in milliseconds.
 const REDRAW = 70
 // How long a building takes to go up or down, and its dust to settle, in milliseconds.
 const RISE = 700, SINK = 380, DUST = 1100
+// How long the water takes to run over a bridge, or off it, in milliseconds.
+const SPILL = 900
+// How many ticks after the river began to rise the first bridge is shut, and the second, by the levels in events.blood,
+// and how many more until everybody has got off and it may be shown under water.
+const SHUT_AT = [1500, 2400], GETTING_OFF = 300
+const calm = matchMedia("(prefers-reduced-motion: reduce)")
 const NOTHING_APART = { lots: new Set(), trees: new Set() }
 
 // The eight faces of a block, four corners each: x, y, the level and the face. See BLOCK in shaders.js.
@@ -33,6 +39,13 @@ export class Painter {
   // What is going up or down now, and the dust in the air.
   #moving = []
   #puffs = []
+  // The festivals and markets that stand now, by their park. The river's level, and the bridges that are shut for it:
+  // since when, and whether they are under water by now.
+  #fairs = new Map()
+  #level = 0
+  #wet = new Map()
+  // How many ticks went by since `at`, and from that how many times faster than normal the town lives.
+  #pace = { ticks: 0, at: 0, times: 1 }
   gpuMs = 0
 
   constructor(canvas) {
@@ -46,7 +59,7 @@ export class Painter {
     const gl = this.canvas.getContext("webgl2", { alpha: false, antialias: false, depth: false, stencil: false, powerPreference: "low-power" })
     if (!gl) throw new Error("This browser can’t draw the city: it needs WebGL 2.")
     this.programs = Object.fromEntries(Object.entries(SHADERS).map(([name, [vertex, fragment]]) => [name, program(gl, name, vertex, fragment)]))
-    this.frame = new Float32Array(28)
+    this.frame = new Float32Array(40)
     this.frameBuffer = gl.createBuffer()
     gl.bindBufferBase(gl.UNIFORM_BUFFER, 0, this.frameBuffer)
     gl.bufferData(gl.UNIFORM_BUFFER, this.frame.byteLength, gl.DYNAMIC_DRAW)
@@ -63,7 +76,11 @@ export class Painter {
       picture(gl, 1, gl.RGBA8, FIELD.w, FIELD.h, gl.RGBA, null, gl.LINEAR, gl.CLAMP_TO_EDGE),
       picture(gl, 2, gl.R8, 256, 256, gl.RED, noise, gl.LINEAR, gl.REPEAT),
       picture(gl, 3, gl.R8, MAX_BUILDINGS, 1, gl.RED, null, gl.NEAREST, gl.CLAMP_TO_EDGE),
+      // These two are only made at the first flood: see #soak.
+      picture(gl, 5, gl.RG8, 1, 1, gl.RG, new Uint8Array(2), gl.LINEAR, gl.CLAMP_TO_EDGE),
+      picture(gl, 6, gl.RG8, 1, 1, gl.RG, new Uint8Array(2), gl.LINEAR, gl.CLAMP_TO_EDGE),
     ]
+    this.wetTarget = this.course = null
     this.glowTarget = gl.createFramebuffer()
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.glowTarget)
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.textures[1], 0)
@@ -88,12 +105,20 @@ export class Painter {
     const seed = seedOf(city.code), town = this.town = layOut(city, seed, words, this.lettered)
     this.#moving = []
     this.#puffs = []
+    this.#fairs.clear()
+    this.#wet.clear()
+    this.#level = 0
+    this.#pace = { ticks: 0, at: performance.now(), times: 1 }
+    // Another town has another river, and stands in it already if it floods.
+    this.course = null
+    this.settled = this.soaked = this.placed = false
     this.crowded = Math.max(4, city.count / city.buildingCount)
     this.#ground([0, 0, FIELD.w, FIELD.h])
     // This packs the town as well. Nothing has changed, but the first time takes twice as long as the next,
     // and here nobody waits for it with a finger on the button.
     this.changed(-1, true)
-    for (const name of ["way", "plan", "dust"]) this.#layer(name, new Float32Array(0), 2)
+    for (const name of ["way", "plan", "dust", "waves", "bursts"]) this.#layer(name, new Float32Array(0), 2)
+    for (const [sort, size] of Object.entries(FAIR_SIZES)) this.#layer(`fair-${sort}`, new Float32Array(0), size / 4)
     const { gl } = this, { count, people: p } = city
     this.#from = new Int32Array(count * 2)
     this.#to = new Int32Array(count * 2)
@@ -144,6 +169,8 @@ export class Painter {
     const { town } = this, was = town.lots[n], { come, gone, windows } = n < 0 ? town.pave() : town.raise(n), lot = town.lots[n], now = performance.now()
     for (const window of windows) this.#ground(window)
     this.#count()
+    // The river goes round other lots now.
+    this.soaked = false
     // Cleared while it was still going up: it goes down from its full height, but only once.
     if (was) this.#moving = this.#moving.filter(m => !m.lots?.has(n))
     if (!still) {
@@ -214,6 +241,152 @@ export class Painter {
       const t = Math.max(0, now - since) / DUST, far = 0.9 * (1 - (1 - t) ** 2), r = wide * (0.35 + 0.9 * t)
       return [x + dx * far - r, y + dy * far - r, x + dx * far + r, y + dy * far + r, 0xe6d9bd, thick * 0.6 * (1 - t) ** 1.5 * Math.min(1, t * 9), PATCH.dust, 0]
     })), 2)
+  }
+
+  // Looks up what happens in the town: which fairs stand in its parks, or go up or come down, and how high the river is.
+  #happen(now) {
+    const { city, town, isPark } = this, events = city.events, buildings = city.buildings, streets = city.streets, fairs = this.#fairs, on = new Set()
+    let packed = true, rose = 0
+    this.#level = 0
+    for (let at = 0; at < events.length; at += E.size) {
+      const [kind, n, told, starts, ends, state, , level] = events.subarray(at, at + E.size), times = { told, starts, ends }
+      if (kind === EVENT.flood && state === STATE.now) {
+        this.#level = level / 1000
+        rose = starts
+      }
+      if (kind !== EVENT.festival && kind !== EVENT.market || grown(0, city.tick, times) < 0) continue
+      const key = `${n} ${kind} ${starts}`, cleared = buildings[n * B.size + B.kind] === KIND.gone
+      if (!fairs.has(key)) {
+        if (cleared) continue
+        fairs.set(key, { ...town.fair(n, kind), n, kind, times, parts: [], cleared: 0 })
+      }
+      const fair = fairs.get(key)
+      on.add(key)
+      if (cleared) fair.cleared ||= now
+      fair.open = !cleared && city.tick >= starts && city.tick < ends
+      // Up as far as its hour says, and gone as fast as its park when that is cleared away under it. The event then ends at
+      // once, even one that was to begin later, so this goes by the hours it had.
+      const left = fair.cleared ? Math.max(0, 1 - ((now - fair.cleared) / SINK) ** 2) : 1, parts = fair.pieces.map(({ order }) => left * Math.max(0, grown(order, city.tick, fair.times)))
+      if (parts.some((part, i) => part !== fair.parts[i])) { fair.parts = parts; packed = false }
+      if (!cleared) isPark[n] = 2
+    }
+    for (const [key, { n }] of fairs) if (!on.has(key)) {
+      fairs.delete(key)
+      if (isPark[n]) isPark[n] = 1
+      packed = false
+    }
+    if (!packed) this.#pitch()
+
+    // A bridge is shut first, and has its sign. The water comes over it from the middle once everybody has got off, and leaves it the other way round.
+    const wet = this.#wet, since = this.settled ? now : -Infinity, shut = []
+    for (let s = 0; s < city.streetCount; s++) if (streets[s * S.size + S.wet]) shut.push(s)
+    for (const s of shut) if (!wet.get(s)?.shut) {
+      wet.set(s, { shut: true, signed: since, due: rose + SHUT_AT[Math.min(shut.length, SHUT_AT.length) - 1] + GETTING_OFF, under: false, since: -Infinity })
+      this.soaked = false
+    }
+    for (const [s, bridge] of wet) {
+      if (bridge.shut && !shut.includes(s)) { bridge.shut = false; bridge.signed = since; this.soaked = false }
+      const under = bridge.shut && city.tick >= bridge.due
+      if (under !== bridge.under) { bridge.under = under; bridge.since = since; this.soaked = false }
+    }
+    this.settled = true
+    if (!this.soaked && (this.#level || wet.size)) this.#soak(now)
+  }
+  // Sends all that stands at the fairs, each piece as far up as it is by now.
+  #pitch() {
+    const grow = {
+      // How high a block starts and ends and how far its roof rises, how wide and high a tent is, how far a light reaches, and how high a string hangs.
+      blocks: [4, 5, 6], tops: [2, 3], glows: [4], patches: [], lights: [2],
+    }
+    for (const [sort, size] of Object.entries(FAIR_SIZES)) {
+      const all = []
+      for (const { pieces, parts } of this.#fairs.values()) pieces.forEach(({ part }, i) => {
+        const g = parts[i], items = part[sort]
+        if (g > 0) for (let at = 0; at < items.length; at += size) {
+          const item = items.slice(at, at + size)
+          if (g < 1) {
+            for (const k of grow[sort]) item[k] *= g
+            // A patch spreads from its middle. A string ends as high as it hangs, and any other light is as large as it is far up.
+            if (sort === "patches") for (const k of [0, 1]) { const mid = (item[k] + item[k + 2]) / 2; item[k] = mid + (item[k] - mid) * g; item[k + 2] = mid + (item[k + 2] - mid) * g }
+            if (sort === "lights" && item[7] !== LIGHT.beam) item[item[7] === LIGHT.bulb ? 6 : 4] *= g
+          }
+          all.push(...item)
+        }
+      })
+      this.#layer(`fair-${sort}`, new Float32Array(all), size / 4)
+    }
+    this.drawnAt = this.litAt = -Infinity
+  }
+  // Draws the picture of where the river stands on bridges, and which lots it goes round.
+  #soak(now) {
+    const { gl, town } = this, items = [], waves = [], wet = this.#wet
+    if (!this.wetTarget) {
+      this.wetTarget = gl.createFramebuffer()
+      gl.deleteTexture(this.textures[4])
+      this.textures[4] = picture(gl, 5, gl.RG8, FIELD.w, FIELD.h, gl.RG, null, gl.LINEAR, gl.CLAMP_TO_EDGE)
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.wetTarget)
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.textures[4], 0)
+    }
+    if (!this.course) {
+      this.course = town.stream()
+      gl.deleteTexture(this.textures[5])
+      this.textures[5] = picture(gl, 6, gl.RG8, MAP.w, MAP.h, gl.RG, this.course, gl.LINEAR, gl.CLAMP_TO_EDGE)
+    }
+    for (const { rect, patches } of town.lots) if (patches.length) items.push(...rect, 1, 0, 0, 0)
+    this.soaked = true
+    for (const [s, { shut, signed, under, since }] of wet) {
+      const [sign, water] = [[shut, signed], [under, since]].map(([on, from]) => {
+        const t = Math.min(1, (now - from) / SPILL)
+        if (t < 1) this.soaked = false
+        return on ? 1 - (1 - t) ** 2 : 1 - t * t
+      })
+      const { rect, mid: [x, y] } = town.drowned(s, water), r = 0.36 * sign
+      if (water > 0) items.push(...rect, 0, 0, 0, 0)
+      if (sign > 0) waves.push(x - r, y - r, x + r, y + r, 0xffd147, sign, PATCH.drowned, 0x23304f)
+      else if (!shut) wet.delete(s)
+    }
+    this.#layer("drowned", new Float32Array(items), 2)
+    this.#layer("waves", new Float32Array(waves), 2)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.wetTarget)
+    gl.viewport(0, 0, FIELD.w, FIELD.h)
+    gl.clearColor(0, 0, 0, 1)
+    gl.clear(gl.COLOR_BUFFER_BIT)
+    gl.disable(gl.DEPTH_TEST)
+    gl.enable(gl.BLEND)
+    gl.blendFunc(gl.ONE, gl.ONE)
+    gl.blendEquation(gl.MAX)
+    this.#paint("DROWNED", "drowned")
+    gl.blendEquation(gl.FUNC_ADD)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+    this.drawnAt = -Infinity
+  }
+  // The fireworks at `time`, in ticks, and the light they throw on the town: where it comes from, and its colour.
+  #celebrate(time) {
+    const items = [], from = [0, 0], light = [0, 0, 0]
+    let most = 0
+    if (!calm.matches && this.#pace.times) for (const { rect, kind, times, n, cleared } of this.#fairs.values()) {
+      if (kind !== EVENT.festival || cleared) continue
+      for (const { x, y, age, wide, one, two, seed } of fireworks(rect, times, this.city.seed + n * 7919, time, this.#pace.times)) {
+        items.push(x, y, 5.5, wide, age, one, two, seed)
+        const t = (age - CLIMB) / (1 - CLIMB), shine = t > 0 ? Math.min(1, t / 0.07) * Math.exp(-t * 4.5) : 0
+        most += shine
+        from[0] += x * shine
+        from[1] += y * shine
+        for (const k of [0, 1, 2]) light[k] += (0.3 + 0.7 * (one >> 16 - k * 8 & 255) / 255) * shine * 0.75
+      }
+    }
+    if (items.length || this.layers.bursts.count) this.#layer("bursts", new Float32Array(items), 2)
+    return most ? [from[0] / most, from[1] / most, 1 / 90, 0, ...light.map(v => Math.min(0.8, v)), 1] : [0, 0, 1, 0, 0, 0, 0, 0]
+  }
+  // How many times faster than normal the town lives, from the ticks that went by. It stays when the town is paused, so that nothing jumps then.
+  #timed(now) {
+    const pace = this.#pace, passed = now - pace.at
+    if (passed < 250) return
+    const rate = pace.ticks / passed * 1000
+    // While a town catches up its days fly by, too fast for fireworks.
+    if (rate || !pace.times) pace.times = rate < 100 ? 1 : rate < 400 ? 4 : rate < 1700 ? 16 : 0
+    pace.at = now
+    pace.ticks = 0
   }
 
   // Three pictures the size of the page. The town is drawn on `stage` with two samples to a pixel,
@@ -335,6 +508,7 @@ export class Painter {
     this.#from = from
     this.#to = to
     this.#ticks = ticks
+    this.#pace.ticks += ticks
     this.fresh = true
   }
   // Where person `i` is shown, in tiles.
@@ -356,22 +530,54 @@ export class Painter {
   #apart(i) { return i & 1 ? this.lane[i] : -this.lane[i] }
 
   // Puts everybody who is out, or in a park, in the list to draw.
-  #gather(part, view) {
+  #gather(part, view, beat) {
     const { people: p, count } = this.city, from = this.#from, to = this.#to, aside = this.#aside, { floats, words32, looks, lane, ids, isPark, walkers } = this
     const { entries } = this.town, parks = this.city.buildings, ticks = this.fresh ? this.#ticks : 0, t = this.#ticks ? (this.#ticks - 1 + part) / this.#ticks : 1
-    const quick = 1 - Math.exp(-ticks * 0.16), slow = 1 - Math.exp(-ticks * 0.035), time = this.city.tick * 0.0011
+    // The first time everybody is where they belong at once.
+    const quick = this.placed ? 1 - Math.exp(-ticks * 0.16) : 1, slow = this.placed ? 1 - Math.exp(-ticks * 0.035) : 1, time = this.city.tick * 0.0011
+    const fairs = [...this.#fairs.values()].filter(fair => !fair.cleared), hosts = new Map(fairs.map(fair => [fair.n, fair])), tick = this.city.tick, sway = calm.matches ? 0 : 0.05, at = [0, 0]
+    for (const fair of fairs) {
+      fair.playing = 0
+      // A few guests keep to the best places. As more come they spread out, now and then rather than each time somebody comes in.
+      fair.among = Math.min(fair.spots.length / 4, 2 ** Math.ceil(Math.log2(8 + 2.5 * parks[fair.n * B.size + B.inside])))
+    }
     this.fresh = false
+    this.placed = true
     walkers.fill(0)
     let n = 0
     for (let i = 0, k = 0, j = 0; i < count; i++, k += P.size, j += 2) {
       const out = p[k + P.walking] === 1, place = p[k + P.place], doing = p[k + P.doing], dx = to[j] - from[j], dy = to[j + 1] - from[j + 1]
-      let ax = aside[j], ay = aside[j + 1], goX, goY
+      let ax = aside[j], ay = aside[j + 1], goX, goY, fair = null, stands = null, lookX = 0, lookY = 0, coat = doing << 16
       if (out) {
         walkers[doing]++
         // On the right of the way they go. Standing still they stay where they are.
         if (dx === 0 && dy === 0) { goX = ax; goY = ay }
         else if (Math.abs(dx) > Math.abs(dy)) { goX = 0; goY = dx > 0 ? lane[i] : -lane[i] }
         else { goX = dy > 0 ? -lane[i] : lane[i]; goY = 0 }
+        // Somebody who has just left a fair still goes round what stands there.
+        if (fairs.length && Math.abs(ax) + Math.abs(ay) > 200) stands = fairs.find(({ rect }) => p[k] + ax > rect[0] * MAP.unit && p[k] + ax < rect[2] * MAP.unit && p[k + 1] + ay > rect[1] * MAP.unit && p[k + 1] + ay < rect[3] * MAP.unit) ?? null
+      } else if (isPark[place] === 2) {
+        // A guest has a place at the fair, clear of whatever stands there: the first few play on the stage, and at a market everybody goes from stall to stall.
+        fair = hosts.get(place)
+        stands = fair
+        const { spots, band, open, among } = fair, late = i % 64 * 4
+        let x, y
+        if (open && fair.playing < band.length) {
+          [x, y, lookX, lookY] = band[fair.playing++]
+          lookX -= x
+          lookY -= y
+          stands = null
+        } else {
+          const step = open && !fair.dances ? Math.floor((tick + i * 97) / 420) : 0, s = Math.min(among - 1, Math.max(0, Math.floor((i * 0.618034 % 1) ** 1.3 * among) + (step ? (step * 7 + i) % 9 - 4 : 0))) * 4
+          x = spots[s] + (i * 0.754878 % 1 - 0.5) * 0.24
+          y = spots[s + 1] + (i * 0.56984 % 1 - 0.5) * 0.24
+          lookX = spots[s + 2]
+          lookY = spots[s + 3]
+        }
+        goX = x * MAP.unit - p[k]
+        goY = y * MAP.unit - p[k + 1]
+        // Everybody has come in a colour of their own, and it shows a little after the start for one, and later for another.
+        if (tick >= fair.times.starts + late && tick < fair.times.ends + late) coat = 7 << 16 | (i * 5 + (i >> 3)) % 8 << 19
       } else if (isPark[place]) {
         // Everyone in a park has a corner of their own and strolls about it, round the pond in the middle.
         const b = place * B.size, w = parks[b + B.w], h = parks[b + B.h], u = looks[i] >>> 24
@@ -387,16 +593,24 @@ export class Painter {
         if (Math.abs(goX - ax) + Math.abs(goY - ay) < 24) continue
       }
       const ease = Math.abs(goX - ax) + Math.abs(goY - ay) > 200 ? slow : quick, mx = (goX - ax) * ease, my = (goY - ay) * ease
-      aside[j] = ax += mx
-      aside[j + 1] = ay += my
-      const x = (from[j] + dx * t + ax) / MAP.unit, y = (from[j + 1] + dy * t + ay) / MAP.unit
+      ax += mx
+      ay += my
+      if (stands && Math.abs(mx) + Math.abs(my) > 1) {
+        at[0] = (p[k] + ax) / MAP.unit
+        at[1] = (p[k + 1] + ay) / MAP.unit
+        if (keepOut(stands, at)) { ax = at[0] * MAP.unit - p[k]; ay = at[1] * MAP.unit - p[k + 1] }
+      }
+      aside[j] = ax
+      aside[j + 1] = ay
+      let x = (from[j] + dx * t + ax) / MAP.unit, y = (from[j + 1] + dy * t + ay) / MAP.unit
+      if (fair?.open && fair.dances) { x += sway * Math.sin(beat * (0.08 + 0.03 * (i % 5)) + i); y += sway * 0.7 * Math.cos(beat * (0.07 + 0.03 * (i % 3)) + i) }
       if (x < view[0] || x > view[2] || y < view[1] || y > view[3]) continue
       let hx = dx + mx, hy = dy + my
       const long = Math.sqrt(hx * hx + hy * hy)
-      if (long > 0.5) { hx = hx / long * 127; hy = hy / long * 127 } else if (out) { hx = 0; hy = 127 } else { hx = 127 * Math.sin(i); hy = 127 * Math.cos(i) }
+      if (long > 0.5) { hx = hx / long * 127; hy = hy / long * 127 } else if (lookX || lookY) { const far = Math.hypot(lookX, lookY); hx = lookX / far * 127; hy = lookY / far * 127 } else if (out) { hx = 0; hy = 127 } else { hx = 127 * Math.sin(i); hy = 127 * Math.cos(i) }
       floats[n * 3] = x
       floats[n * 3 + 1] = y
-      words32[n * 3 + 2] = (hx & 255 | (hy & 255) << 8 | doing << 16 | looks[i]) >>> 0
+      words32[n * 3 + 2] = (hx & 255 | (hy & 255) << 8 | coat | looks[i]) >>> 0
       ids[n++] = i
     }
     this.shown = n
@@ -418,6 +632,7 @@ export class Painter {
     gl.enable(gl.BLEND)
     gl.blendFunc(gl.ONE, gl.ONE)
     this.#paint("GLOW", "glows")
+    this.#paint("GLOW", "fair-glows")
     gl.bindFramebuffer(gl.FRAMEBUFFER, null)
   }
 
@@ -427,15 +642,21 @@ export class Painter {
     if (!gl) return
     const width = Math.round(camera.width * density), height = Math.round(camera.height * density), scale = camera.scale * density
     if (canvas.width !== width || canvas.height !== height || !this.pictures) this.#size(width, height)
-    const light = lightAt(city.tick), corners = [[0, 0], [camera.width, camera.height]].map(([x, y]) => camera.toTown(x, y)), margin = 1 + 20 / scale
-    this.#gather(part, [Math.min(corners[0][0], corners[1][0]) - margin, Math.min(corners[0][1], corners[1][1]) - margin, Math.max(corners[0][0], corners[1][0]) + margin, Math.max(corners[0][1], corners[1][1]) + margin])
+    const now = performance.now()
+    this.#timed(now)
+    this.#happen(now)
+    // What moves at a fair goes by the ticks, at the same pace whatever the speed.
+    const time = city.tick - 1 + part, beat = time / (this.#pace.times || 1) % 36000, burst = this.#celebrate(time), wet = this.#wet.size > 0
+    const light = lightAt(city.tick, this.#level), corners = [[0, 0], [camera.width, camera.height]].map(([x, y]) => camera.toTown(x, y)), margin = 1 + 20 / scale
+    this.#gather(part, [Math.min(corners[0][0], corners[1][0]) - margin, Math.min(corners[0][1], corners[1][1]) - margin, Math.max(corners[0][0], corners[1][0]) + margin, Math.max(corners[0][1], corners[1][1]) + margin], beat)
 
     const [a, b, c, d] = camera.turn, kx = 2 * scale / width, ky = -2 * scale / height, { lean } = camera
-    const low = 1 - (this.tallest + 0.5) * lean, deep = -2 * low / (1 - low), dot = (city.count > 20000 ? 2.3 : city.count > 4000 ? 3.5 : 5) * density
+    const low = 1 - (Math.max(this.tallest, this.#fairs.size ? 2 : 0) + 0.5) * lean, deep = -2 * low / (1 - low), dot = (city.count > 20000 ? 2.3 : city.count > 4000 ? 3.5 : 5) * density
     const view = [a * kx, b * ky, c * kx, d * ky, camera.x, camera.y, camera.middle.x / camera.width * 2 - 1, 1 - camera.middle.y / camera.height * 2]
     const moved = view.some((v, i) => Math.abs(v - frame[i]) > 1e-6)
     frame.set([...view, lean, 0.999 - deep, deep, 1 / scale, ...light.sky, light.lamps, ...light.sun, seconds % 5000, ...light.toSun, density,
-      ...light.cast, dot * Math.min(1.7, Math.max(1, scale / 14 / density) ** 0.5), light.lamps])
+      ...light.cast, dot * Math.min(1.7, Math.max(1, scale / 14 / density) ** 0.5), light.lamps,
+      this.#level, this.#level || wet ? 1 : 0, Math.max(this.#level, wet ? 0.5 : 0), calm.matches ? 0 : beat, ...burst])
     gl.bufferSubData(gl.UNIFORM_BUFFER, 0, frame)
 
     const query = this.measure && this.timer && !this.query ? gl.createQuery() : null
@@ -443,7 +664,7 @@ export class Painter {
     // While the view stands still only the people move from frame to frame. The light and the water
     // are slow, so the town itself is drawn again only so often. While the view moves there is
     // nothing to keep, and the people go straight on the stage.
-    const now = performance.now(), on = moved ? this.stage : this.now
+    const on = moved ? this.stage : this.now
     this.#move(now)
     this.#blow(now)
     if (moved || now - this.drawnAt > REDRAW) {
@@ -466,7 +687,14 @@ export class Painter {
       gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, this.shown)
       gl.disable(gl.DEPTH_TEST)
     }
-    for (const layer of ["dust", "signs", "way", "plan"]) this.#paint("PATCH", layer)
+    if (this.#fairs.size) {
+      gl.enable(gl.DEPTH_TEST)
+      this.#paint("WIRE", "fair-lights")
+      this.#paint("FAIRY", "fair-lights")
+      gl.disable(gl.DEPTH_TEST)
+      this.#paint("SPARK", "bursts", MANY_SPARKS * 6)
+    }
+    for (const layer of ["dust", "signs", "waves", "way", "plan"]) this.#paint("PATCH", layer)
     this.#copy(on, null, gl.COLOR_BUFFER_BIT)
     if (query) { gl.endQuery(this.timer.TIME_ELAPSED_EXT); this.query = query }
     else if (this.query && gl.getQueryParameter(this.query, gl.QUERY_RESULT_AVAILABLE)) {
@@ -481,7 +709,7 @@ export class Painter {
     const { gl, canvas } = this
     if (light.lamps > 0 && now - this.litAt > 200) { this.#lights(this.city.tick); this.litAt = now }
     if (light.lamps === 0) this.litAt = -Infinity
-    const blocks = shader => { this.#paint(shader, "blocks", 18); if (close) this.#paint(shader, "small", 18) }
+    const blocks = shader => { this.#paint(shader, "blocks", 18); this.#paint(shader, "fair-blocks", 18); if (close) this.#paint(shader, "small", 18) }
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.stage)
     gl.viewport(0, 0, canvas.width, canvas.height)
     gl.depthMask(true)
@@ -501,17 +729,19 @@ export class Painter {
     gl.enable(gl.BLEND)
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
     this.#paint("PATCH", "patches")
+    this.#paint("PATCH", "fair-patches")
     if (light.sun[0] > 0) {
       gl.enable(gl.STENCIL_TEST)
       gl.stencilFunc(gl.NOTEQUAL, 1, 255)
       gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE)
       gl.blendFunc(gl.DST_COLOR, gl.ZERO)
       blocks("SHADE")
-      this.#paint("TOP_SHADE", "tops", close ? 60 : 24)
+      for (const layer of ["tops", "fair-tops"]) this.#paint("TOP_SHADE", layer, close ? 60 : 24)
       gl.disable(gl.STENCIL_TEST)
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
     }
     this.#paint("TOP", "tops")
+    this.#paint("TOP", "fair-tops")
     this.#paint("BULB", "bulbs")
     gl.disable(gl.DEPTH_TEST)
   }
@@ -530,7 +760,7 @@ function program(gl, name, vertex, fragment) {
   if (!gl.getProgramParameter(made, gl.LINK_STATUS) && !gl.isContextLost()) throw new Error(`${name}: ${gl.getProgramInfoLog(made)}`)
   gl.useProgram(made)
   gl.uniformBlockBinding(made, gl.getUniformBlockIndex(made, "Frame"), 0)
-  ;["field", "glow", "grain", "litNow", "names"].forEach((texture, unit) => gl.uniform1i(gl.getUniformLocation(made, texture), unit))
+  ;["field", "glow", "grain", "litNow", "names", "drowned", "stream"].forEach((texture, unit) => gl.uniform1i(gl.getUniformLocation(made, texture), unit))
   return made
 }
 
