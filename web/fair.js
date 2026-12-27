@@ -166,7 +166,7 @@ function string(light, [ax, ay, az], [bx, by, bz], every, sag, first, skip = 0) 
 export function places(g, fair, [x0, y0, x1, y1], trees, between) {
   const found = [], every = 0.3
   const free = (x, y) => fair.solid.every(([ax, ay, bx, by]) => x < ax - 0.13 || x > bx + 0.13 || y < ay - 0.13 || y > by + 0.13)
-    && fair.round.every(([cx, cy, r]) => Math.hypot(x - cx, y - cy) > r + 0.1) && trees.every(([cx, cy, r]) => Math.hypot(x - cx, y - cy) > r * 0.8)
+    && fair.round.every(([cx, cy, r]) => Math.hypot(x - cx, y - cy) > r + 0.1) && trees.every(([cx, cy, r]) => Math.hypot(x - cx, y - cy) > r + 0.05)
   for (let y = y0 + 0.35; y < y1 - 0.3; y += every) for (let x = x0 + 0.35; x < x1 - 0.3; x += every) {
     const spot = [x + between(-0.1, 0.1), y + between(-0.1, 0.1)]
     if (!free(...spot)) continue

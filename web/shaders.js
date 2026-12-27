@@ -78,7 +78,7 @@ vec3 torrentAt(vec2 p, float depth, float foam) {
   float white = smoothstep(.55, .95, rough + foam * 1.05 - .1);
   return mix(c, vec3(1., .96, .87), white * mix(.42, .95, min(1., foam * 1.2))) * (sky.rgb * mix(vec3(1.12), vec3(1.75, 1.4, 1.05), sky.a) + sun.rgb + firelight(p)) + lamplight(p) * vec3(.36, .28, .18);
 }
-// How far a spot lies under the water that stands on a street, in tiles, and how far inside a lot.
+// How far a spot lies under the water that stands on a bridge, in tiles, and how far inside a lot.
 vec2 drownedAt(vec2 p) { return texture(drowned, (p + PAD) / SPAN).rg * 2. - 1.; }
 `
 
@@ -137,7 +137,7 @@ void main() {
     float ragged = fine + broad - 1.;
     float swell = (f.b - mix(.5, .05, tide.x)) / mix(.3, .1, tide.x) + ragged * 1.6 * tide.x * smoothstep(.0, .05, f.b);
     swell = min(max(wet, min(swell, -.13 - under.g + ragged * .2)), d - .03);
-    // Where it meets the water on a street the two run together without an edge.
+    // Where it meets the water on a bridge the two run together without an edge.
     float street = under.r + ragged * .12, meet = max(0., 1. - abs(swell - street) / .8);
     swell = max(swell, street) + meet * meet * .2;
     if (swell > -.3) {
@@ -182,7 +182,7 @@ void main() {
   float along = level ? q.x : q.y, over = level ? p.y : p.x;
   int fill = int(look.y);
   vec3 c = one;
-  // What is painted on a street hardly shows through the water on it.
+  // What is painted on a bridge hardly shows through the water on it.
   if (tide.y > 0. && (fill == 2 || fill == 3 || fill == 10)) alpha *= 1. - .85 * smoothstep(-.05, .1, drownedAt(at).r);
   if (fill == 1) {
     vec2 g = abs(fract(at * 2.5) - .5);
@@ -545,7 +545,7 @@ void main() {
   if (color.a <= .004) discard;
 }`]
 
-// Where the river stands on streets, and where the lots are that it doesn't get into: how far inside each a spot is, on a picture as large as `field`.
+// Where the river stands on bridges, and where the lots are that it doesn't get into: how far inside each a spot is, on a picture as large as `field`.
 export const DROWNED = [`${VERTEX}
 out vec2 at;
 flat out vec4 rect;
@@ -560,7 +560,7 @@ in vec2 at;
 flat in vec4 rect;
 flat in float lot;
 void main() {
-  // The water on a street has round ends.
+  // The water on a bridge has round ends.
   vec2 half_ = (rect.zw - rect.xy) * .5;
   float r = lot > 0. ? .1 : min(half_.x, half_.y);
   vec2 k = abs(at - (rect.xy + rect.zw) * .5) - half_ + r;

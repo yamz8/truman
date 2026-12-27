@@ -11,8 +11,11 @@ import * as SHADERS from "./shaders.js"
 const REDRAW = 70
 // How long a building takes to go up or down, and its dust to settle, in milliseconds.
 const RISE = 700, SINK = 380, DUST = 1100
-// How long the water takes to run over a street, or off it, in milliseconds.
+// How long the water takes to run over a bridge, or off it, in milliseconds.
 const SPILL = 900
+// How many ticks after the river began to rise the first bridge is shut, and the second, by the levels in events.blood,
+// and how many more until everybody has got off and it may be shown under water.
+const SHUT_AT = [1500, 2400], GETTING_OFF = 300
 const calm = matchMedia("(prefers-reduced-motion: reduce)")
 const NOTHING_APART = { lots: new Set(), trees: new Set() }
 
@@ -36,8 +39,8 @@ export class Painter {
   // What is going up or down now, and the dust in the air.
   #moving = []
   #puffs = []
-  // The festivals and markets that stand now, by their park. The river's level, and the streets it stands on with how
-  // much of each is under water by now.
+  // The festivals and markets that stand now, by their park. The river's level, and the bridges that are shut for it:
+  // since when, and whether they are under water by now.
   #fairs = new Map()
   #level = 0
   #wet = new Map()
@@ -243,11 +246,14 @@ export class Painter {
   // Looks up what happens in the town: which fairs stand in its parks, or go up or come down, and how high the river is.
   #happen(now) {
     const { city, town, isPark } = this, events = city.events, buildings = city.buildings, streets = city.streets, fairs = this.#fairs, on = new Set()
-    let packed = true
+    let packed = true, rose = 0
     this.#level = 0
     for (let at = 0; at < events.length; at += E.size) {
       const [kind, n, told, starts, ends, state, , level] = events.subarray(at, at + E.size), times = { told, starts, ends }
-      if (kind === EVENT.flood && state === STATE.now) this.#level = Math.max(this.#level, level / 1000)
+      if (kind === EVENT.flood && state === STATE.now) {
+        this.#level = level / 1000
+        rose = starts
+      }
       if (kind !== EVENT.festival && kind !== EVENT.market || grown(0, city.tick, times) < 0) continue
       const key = `${n} ${kind} ${starts}`, cleared = buildings[n * B.size + B.kind] === KIND.gone
       if (!fairs.has(key)) {
@@ -258,8 +264,9 @@ export class Painter {
       on.add(key)
       if (cleared) fair.cleared ||= now
       fair.open = !cleared && city.tick >= starts && city.tick < ends
-      // Up as far as its hour says, and gone as fast as its park when that is cleared away under it.
-      const left = fair.cleared ? Math.max(0, 1 - ((now - fair.cleared) / SINK) ** 2) : 1, parts = fair.pieces.map(({ order }) => left * Math.max(0, grown(order, city.tick, times)))
+      // Up as far as its hour says, and gone as fast as its park when that is cleared away under it. The event then ends at
+      // once, even one that was to begin later, so this goes by the hours it had.
+      const left = fair.cleared ? Math.max(0, 1 - ((now - fair.cleared) / SINK) ** 2) : 1, parts = fair.pieces.map(({ order }) => left * Math.max(0, grown(order, city.tick, fair.times)))
       if (parts.some((part, i) => part !== fair.parts[i])) { fair.parts = parts; packed = false }
       if (!cleared) isPark[n] = 2
     }
@@ -270,11 +277,17 @@ export class Painter {
     }
     if (!packed) this.#pitch()
 
-    // The water comes over a street from its middle, and leaves it the other way round.
-    const wet = this.#wet, since = this.settled ? now : -Infinity
-    for (let s = 0; s < city.streetCount; s++) {
-      const under = streets[s * S.size + S.wet] === 1, known = wet.get(s)
-      if (under !== (known?.under ?? false)) { wet.set(s, { under, since }); this.soaked = false }
+    // A bridge is shut first, and has its sign. The water comes over it from the middle once everybody has got off, and leaves it the other way round.
+    const wet = this.#wet, since = this.settled ? now : -Infinity, shut = []
+    for (let s = 0; s < city.streetCount; s++) if (streets[s * S.size + S.wet]) shut.push(s)
+    for (const s of shut) if (!wet.get(s)?.shut) {
+      wet.set(s, { shut: true, signed: since, due: rose + SHUT_AT[Math.min(shut.length, SHUT_AT.length) - 1] + GETTING_OFF, under: false, since: -Infinity })
+      this.soaked = false
+    }
+    for (const [s, bridge] of wet) {
+      if (bridge.shut && !shut.includes(s)) { bridge.shut = false; bridge.signed = since; this.soaked = false }
+      const under = bridge.shut && city.tick >= bridge.due
+      if (under !== bridge.under) { bridge.under = under; bridge.since = since; this.soaked = false }
     }
     this.settled = true
     if (!this.soaked && (this.#level || wet.size)) this.#soak(now)
@@ -304,7 +317,7 @@ export class Painter {
     }
     this.drawnAt = this.litAt = -Infinity
   }
-  // Draws the picture of where the river stands on streets, and which lots it goes round.
+  // Draws the picture of where the river stands on bridges, and which lots it goes round.
   #soak(now) {
     const { gl, town } = this, items = [], waves = [], wet = this.#wet
     if (!this.wetTarget) {
@@ -321,14 +334,16 @@ export class Painter {
     }
     for (const { rect, patches } of town.lots) if (patches.length) items.push(...rect, 1, 0, 0, 0)
     this.soaked = true
-    for (const [s, { under, since }] of wet) {
-      const t = Math.min(1, (now - since) / SPILL), part = under ? 1 - (1 - t) ** 2 : 1 - t * t
-      if (t < 1) this.soaked = false
-      else if (!under) wet.delete(s)
-      if (part <= 0) continue
-      const { rect, mid: [x, y], bridge } = town.drowned(s, part), r = 0.36 * part
-      items.push(...rect, 0, 0, 0, 0)
-      if (bridge) waves.push(x - r, y - r, x + r, y + r, 0xffd147, part, PATCH.drowned, 0x23304f)
+    for (const [s, { shut, signed, under, since }] of wet) {
+      const [sign, water] = [[shut, signed], [under, since]].map(([on, from]) => {
+        const t = Math.min(1, (now - from) / SPILL)
+        if (t < 1) this.soaked = false
+        return on ? 1 - (1 - t) ** 2 : 1 - t * t
+      })
+      const { rect, mid: [x, y] } = town.drowned(s, water), r = 0.36 * sign
+      if (water > 0) items.push(...rect, 0, 0, 0, 0)
+      if (sign > 0) waves.push(x - r, y - r, x + r, y + r, 0xffd147, sign, PATCH.drowned, 0x23304f)
+      else if (!shut) wet.delete(s)
     }
     this.#layer("drowned", new Float32Array(items), 2)
     this.#layer("waves", new Float32Array(waves), 2)
@@ -521,7 +536,11 @@ export class Painter {
     // The first time everybody is where they belong at once.
     const quick = this.placed ? 1 - Math.exp(-ticks * 0.16) : 1, slow = this.placed ? 1 - Math.exp(-ticks * 0.035) : 1, time = this.city.tick * 0.0011
     const fairs = [...this.#fairs.values()].filter(fair => !fair.cleared), hosts = new Map(fairs.map(fair => [fair.n, fair])), tick = this.city.tick, sway = calm.matches ? 0 : 0.05, at = [0, 0]
-    for (const fair of fairs) fair.playing = 0
+    for (const fair of fairs) {
+      fair.playing = 0
+      // A few guests keep to the best places. As more come they spread out, now and then rather than each time somebody comes in.
+      fair.among = Math.min(fair.spots.length / 4, 2 ** Math.ceil(Math.log2(8 + 2.5 * parks[fair.n * B.size + B.inside])))
+    }
     this.fresh = false
     this.placed = true
     walkers.fill(0)
@@ -541,7 +560,7 @@ export class Painter {
         // A guest has a place at the fair, clear of whatever stands there: the first few play on the stage, and at a market everybody goes from stall to stall.
         fair = hosts.get(place)
         stands = fair
-        const { spots, band, open } = fair, many = spots.length / 4, late = i % 64 * 4
+        const { spots, band, open, among } = fair, late = i % 64 * 4
         let x, y
         if (open && fair.playing < band.length) {
           [x, y, lookX, lookY] = band[fair.playing++]
@@ -549,7 +568,7 @@ export class Painter {
           lookY -= y
           stands = null
         } else {
-          const step = open && !fair.dances ? Math.floor((tick + i * 97) / 420) : 0, s = Math.min(many - 1, Math.max(0, Math.floor((i * 0.618034 % 1) ** 1.3 * many) + (step ? (step * 7 + i) % 9 - 4 : 0))) * 4
+          const step = open && !fair.dances ? Math.floor((tick + i * 97) / 420) : 0, s = Math.min(among - 1, Math.max(0, Math.floor((i * 0.618034 % 1) ** 1.3 * among) + (step ? (step * 7 + i) % 9 - 4 : 0))) * 4
           x = spots[s] + (i * 0.754878 % 1 - 0.5) * 0.24
           y = spots[s + 1] + (i * 0.56984 % 1 - 0.5) * 0.24
           lookX = spots[s + 2]

@@ -399,13 +399,13 @@ export function layOut(city, seed, words, lettered) {
       }
       return Uint8Array.from(ways, (v, i) => { const long = Math.hypot(ways[i & ~1], ways[i | 1]); return 128 + (long ? v / long * 127 : 0) })
     },
-    // The piece of street `s` that the river covers when it stands there, with `part` of its width under water, and its middle.
-    // At a crossing with a street that is dry the water stops short, so that people can pass there.
+    // The piece of bridge `s` that the river covers when it stands there, with `part` of its width under water, and its middle.
     drowned(s, part) {
       look()
       const a = streets[s * S.size + S.a], z = streets[s * S.size + S.b], [x0, y0] = spot(a), [x1, y1] = spot(z), level = ways.level(s), wide = ways.main[ways.of[s]] ? 0.5 : 0.41, r = (wide + 0.12) * part
-      const [back, on] = [a, z].map(n => [N.north, N.east, N.south, N.west].map(way => nodes[n * N.size + way]).every(to => to < 0 || streets[to * S.size + S.wet] === 1) ? -r : Math.min(0.62, (x1 - x0 + y1 - y0) * 0.2))
-      return { rect: level ? [x0 + back, y0 - r, x1 - on, y0 + r] : [x0 - r, y0 + back, x0 + r, y1 - on], mid: [(x0 + x1) / 2, (y0 + y1) / 2], bridge: streets[s * S.size + S.bridge] === 1 }
+      // Its ends rise out of the water.
+      const dry = Math.min(0.62, (x1 - x0 + y1 - y0) * 0.2)
+      return { rect: level ? [x0 + dry, y0 - r, x1 - dry, y0 + r] : [x0 - r, y0 + dry, x0 + r, y1 - dry], mid: [(x0 + x1) / 2, (y0 + y1) / 2] }
     },
     tree: tile => woods.subarray(tile * SIZES.tops, (tile + 1) * SIZES.tops),
     // Everything of one sort in one list, but for the buildings and the trees in `apart`.
