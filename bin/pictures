@@ -23,4 +23,10 @@ take festival "code=lisbon&people=5000&changes=e1-2p_k28&skip=27300&building=96"
 take newspaper "code=lisbon&people=5000&changes=e1-2p_k28&skip=32500&edition=2"
 # Every bridge closes at 17:30 on Monday, and this is that night.
 take cut-off "$(node bin/stranded.mjs)"
+
+# The moving camera and parallel towns are entered from the clock.
+node bin/drive.mjs bin/views.mjs "http://127.0.0.1:${TRUMAN_PORT:-8361}/" "$shots"
+for name in cinema futures; do
+  magick "$shots/$name.png" -resize 1200x -quality 85 "pictures/$name.webp"
+done
 ls -l pictures

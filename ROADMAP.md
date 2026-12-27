@@ -12,6 +12,8 @@ What Truman can do, what comes next, and what isn't right yet. Nothing here has 
 - A searchable newspaper archive, local bookmarks and saves, portable replay files, compact story links and printable postcards.
 - A 56-day year, birthdays, job changes, retirement, family moves and a second friendship that can last beyond a festival.
 - Weather, optional sound, shuttles, wages and spending.
+- Cinema follows walkers and visits busy bridges, neighborhoods and fairs. The river catches lamplight, trees change with the seasons and snow collects on roofs.
+- Side-by-side maps of the day with and without your last change, with one resident to follow and a replay of each outcome.
 - Exact replay with visible progress, an error when an edit cannot be applied and a version for new links.
 - A quick return to the latest named save in the same tab. Links and replay files still contain only the instructions to rebuild the town.
 - Automated simulation tests, WebAssembly checks and a hidden Chrome scenario for mouse, keyboard and touch.

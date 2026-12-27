@@ -14,6 +14,14 @@ At night the lamps come on, and most of the town goes home.
 
 ![The town at night, with lit windows and streets](pictures/night.webp)
 
+## Let the camera wander
+
+Press **Cinema** or **V**. The camera visits the bridges, follows people on foot and looks in on markets and festivals. Select a person or building first to start there. Move the pointer or tap the screen to bring the controls back. **Right arrow** moves to another scene. **Escape** returns to your map.
+
+![Echo Bridge at night, with lamplight on the water and smoke over a house](pictures/cinema.webp)
+
+The town keeps its speed, including pause. With reduced motion enabled, each shot stays in place until you choose the next one.
+
 ## Read all about it
 
 The diary records who somebody met, where they went and the night they couldn't get home. The first paper arrives on Tuesday at 06:00. Click any name in a story to read their diary. **Archive** searches all published editions by name, place or phrase. A paper keeps the words and portraits it had when it went to print.
@@ -34,11 +42,23 @@ If you've changed somebody's home, routine or way home, the tools offer a reside
 
 For a ready-made example, load [Orla and the bridges](examples/Orla-and-the-bridges.txt) through **Town book → Saved → Open replay**. The paper reports what happened to Chloé. Check where Orla spent the same night. Undo the closure and see whether she makes it home this time.
 
+## What if the bridge had stayed open?
+
+Open Orla’s replay and press **What if?** or **Q**, then **To morning**. Both towns start on Monday at 17:30, just before the last bridge closes. In one, Orla spends the night at work. In the other, she gets home.
+
+![Orla asleep at Khan Garment Works with Salmon Bridge closed and at home with the bridge open](pictures/futures.webp)
+
+Try it after any change you can undo. The two maps show the same day with and without that change. If you have yet to make one, the game tries closing a crossing. Choose **Follow** to watch one person in both towns, or **Next person** to look for another story. Arrival times are estimates. The diary lines come from events the person remembers.
+
+Each download button saves that side as a replay. **Back to town** brings you back to the moment you left, with your edits and Undo history intact.
+
 ## Watch a life unfold
 
 Seasons last 14 days. Each person has a birthday once every 56 days. They can finish school, take a first job at 18, change jobs for a shorter commute and retire at 66. Families can move together from the second week onward. Several households may share a building, each with its own cupboard. People can keep an older friend alongside a new one. The population stays fixed and birthdays stop at 110.
 
-Zoom in to see the yellow shuttles on long streets from 06:00 to 22:00. Walkers near a stop can catch a ride to the next crossing. People earn wages or receive an allowance, spend coins at shops, cafés and markets and cut back on treats when money is tight. You can check a resident's purse and a business's sales in their panels. The weather changes with the season and time of day. Rain and snow are visual effects, and river floods follow their own schedule.
+Zoom in to see the yellow shuttles on long streets from 06:00 to 22:00. Walkers near a stop can catch a ride to the next crossing. People earn wages or receive an allowance, spend coins at shops, cafés and markets and cut back on treats when money is tight. You can check a resident's purse and a business's sales in their panels.
+
+Trees blossom in spring and turn gold in autumn. Snow settles on roofs and trees during a winter storm, then melts over the next eighteen hours. Rain and snow are visual effects, and river floods follow their own schedule.
 
 ## Every word is a town
 
@@ -55,6 +75,8 @@ The current rules use version 1. Opening an older unversioned link applies today
 | Space | Pause or go on |
 | 1, 2, 3 | Normal, 4 times or 16 times the speed |
 | M | Meet someone |
+| V | Enter or leave Cinema |
+| Q | Compare two versions of the town or return to yours |
 | N | Open or close the newspaper |
 | T | Advance to the next paper and pause |
 | B | Open the town book |
