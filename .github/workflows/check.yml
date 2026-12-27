@@ -1,0 +1,54 @@
+name: Check Truman
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      BLOOD_CC: /usr/bin/clang-18
+      BLOOD_WASM_LD: /usr/bin/wasm-ld-18
+    steps:
+      # Keep the v6 actions fixed to the same builds on pushes and pull requests.
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: 24
+      - name: Install the Blood toolchain and WebAssembly linker
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang-18 lld-18
+          cd "$RUNNER_TEMP"
+          archive=blood-0.0.25-linux-x86_64.tar.gz
+          curl --fail --location --retry 3 --output "$archive" "https://github.com/anomalyco/blood/releases/download/v0.0.25/$archive"
+          echo "0c5e90877eda2a174500dbe02f37b35b0c5e771a7e60919b3eb42cb517fd7e84  $archive" | sha256sum --check
+          mkdir blood
+          tar -xzf "$archive" -C blood
+          echo "$RUNNER_TEMP/blood" >> "$GITHUB_PATH"
+      - name: Check the simulation
+        run: |
+          blood --version
+          blood check
+          blood lint
+          blood test
+      - name: Build and check the browser module
+        run: |
+          bin/build
+          node bin/check.mjs --correctness-only
+      - name: Exercise the town in headless Chrome
+        env:
+          CHROME_BIN: google-chrome
+          TRUMAN_SWIFTSHADER: '1'
+          LIMIT: '240'
+        run: |
+          bin/serve &
+          server=$!
+          trap 'kill "$server"' EXIT
+          curl --fail --retry 10 --retry-delay 1 --retry-connrefused --output /dev/null http://127.0.0.1:8361/
+          node bin/drive.mjs bin/browser-check.mjs http://127.0.0.1:8361/

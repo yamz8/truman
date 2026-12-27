@@ -9,14 +9,19 @@ import { StringDecoder } from "node:string_decoder"
 import { pathToFileURL } from "node:url"
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), "truman-chrome-"))
-const child = spawn("google-chrome-stable", ["--headless=new", "--remote-debugging-pipe", `--user-data-dir=${profile}`, "--use-angle=gl-egl", "--no-first-run", "--no-default-browser-check", "--hide-scrollbars", "--mute-audio", "--window-size=1400,900", "about:blank"], { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] })
+// Hosted runners have no GPU. Keep the desktop's normal renderer for local checks.
+const graphics = process.env.TRUMAN_SWIFTSHADER === "1" ? ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] : ["--use-angle=gl-egl"]
+const child = spawn(process.env.CHROME_BIN || "google-chrome-stable", ["--headless=new", "--remote-debugging-pipe", `--user-data-dir=${profile}`, ...graphics, "--no-first-run", "--no-default-browser-check", "--hide-scrollbars", "--mute-audio", "--window-size=1400,900", "about:blank"], { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] })
 const out = child.stdio[4], dec = new StringDecoder("utf8"), wait = new Map(), on = []
 let id = 0, buf = "", session
 out.on("data", d => { buf += dec.write(d); let e; while ((e = buf.indexOf("\0")) >= 0) { const m = JSON.parse(buf.slice(0, e)); buf = buf.slice(e + 1); if (m.id) { const w = wait.get(m.id); wait.delete(m.id); m.error ? w[1](new Error(m.error.message)) : w[0](m.result) } else on.forEach(f => f(m)) } })
 const raw = (method, params = {}, sessionId) => new Promise((a, b) => { wait.set(++id, [a, b]); child.stdio[3].write(JSON.stringify({ id, method, params, sessionId }) + "\0") })
 const send = (m, p) => raw(m, p, session)
 on.push(m => {
-  if (m.method === "Runtime.exceptionThrown") console.log("EXCEPTION", m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text)
+  if (m.method === "Runtime.exceptionThrown") {
+    console.log("EXCEPTION", m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text)
+    code = 1
+  }
   if (m.method === "Runtime.consoleAPICalled") console.log("console." + m.params.type, ...m.params.args.map(a => a.value ?? a.description))
   if (m.method === "Log.entryAdded") console.log("log", m.params.entry.text, m.params.entry.url ?? "")
 })
