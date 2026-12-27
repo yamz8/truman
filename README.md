@@ -6,7 +6,7 @@ A little town in a browser tab where everybody has a life of their own.
 
 Every dot is a person. They have a home, a family, a friend, and a job or a school, and they decide for themselves what to do next: eat when they're hungry, shop when the cupboard is empty, go to the park, visit each other, and sleep. Nothing is scripted. The rush hour is there because thousands of people want to be somewhere at nine.
 
-Click anybody to get to know them.
+The first visit opens on Tuesday at 07:30, after the town has lived through Monday. Click **Meet someone** to find a walker with a diary when possible. Use the star beside their name to find them again under **Town book → Saved**. **Go** and **Random** start a fresh town on Monday at 06:30.
 
 ![A child at school, with a panel that shows who they are and how they're doing](pictures/person.webp)
 
@@ -16,11 +16,11 @@ At night the lamps come on, and most of the town goes home.
 
 ## Read all about it
 
-Everybody remembers their life, and you can read it in their diary: who they met, where they went, and the night they couldn't get home. A newspaper comes out every morning at six. It only tells what really happened, and a click on a name in it opens that person's diary.
+The diary records who somebody met, where they went and the night they couldn't get home. The first paper arrives on Tuesday at 06:00. Click any name in a story to read their diary. **Archive** searches all published editions by name, place or phrase. A paper keeps the words and portraits it had when it went to print.
 
 ![The town's newspaper, with a story about two people who became friends at a festival](pictures/newspaper.webp)
 
-There is a festival now and then, a market every week, and sometimes the river rises over the bridges. You can call for each of them yourself.
+There is a festival now and then, a market most weeks, and sometimes the river rises over the bridges. You can call for each of them yourself. Press the event below the clock to find its park, or open **Town book → Today** for the schedule and optional sound effects.
 
 ![A festival in a park at night, with strings of lights and hundreds of guests](pictures/festival.webp)
 
@@ -30,11 +30,23 @@ Close a bridge, lay a road, clear a building, or build a home, a workplace, a sh
 
 ![The town at night, with a panel about somebody who is asleep at work because the way home is cut](pictures/cut-off.webp)
 
-Undo takes the whole town back to the moment before your last change, with everybody where they were.
+If you've changed somebody's home, routine or way home, the tools offer a resident to follow. Try closing the last bridge, then press **Tomorrow’s paper**. The game advances to the next issue and pauses. The editor may choose somebody else's story. **Undo** takes the whole town back to the moment before your last change, including that person's diary and the newspaper archive.
+
+For a ready-made example, load [Orla and the bridges](examples/Orla-and-the-bridges.txt) through **Town book → Saved → Open replay**. The paper reports what happened to Chloé. Check where Orla spent the same night. Undo the closure and see whether she makes it home this time.
+
+## Watch a life unfold
+
+Seasons last 14 days. Each person has a birthday once every 56 days. They can finish school, take a first job at 18, change jobs for a shorter commute and retire at 66. Families can move together from the second week onward. Several households may share a building, each with its own cupboard. People can keep an older friend alongside a new one. The population stays fixed and birthdays stop at 110.
+
+Zoom in to see the yellow shuttles on long streets from 06:00 to 22:00. Walkers near a stop can catch a ride to the next crossing. People earn wages or receive an allowance, spend coins at shops, cafés and markets and cut back on treats when money is tight. You can check a resident's purse and a business's sales in their panels. The weather changes with the season and time of day. Rain and snow are visual effects, and river floods follow their own schedule.
 
 ## Every word is a town
 
-Type any word as the city code and you get the town that belongs to it, with its own river, streets and people. The same word always gives the same town, on every computer, so a link is all it takes to show somebody yours. The link holds your changes and when you made them, too, and whoever opens it gets your town at the moment you copied it. Only a town that is very big or very old starts some days earlier, because living all of them again would take too long.
+**Copy link** records the code, population, exact time, speed, changes and selection. **Town book → Share** or **Share** in the newspaper gives you a compact link and a separate PNG postcard. Links include the whole history, so they grow with each edit. To share beyond your own computer, use a copy of Truman hosted at an address the other person can reach.
+
+**Town book → Saved** keeps named moments and bookmarks in this browser on this site. Export a text replay before clearing browser data or moving to another device. **Open replay** reads that file. Bookmarks, camera position and sound settings are personal and stay out of replays.
+
+The current rules use version 1. Opening an older unversioned link applies today's simulation rules, so some lives may unfold differently. A long replay shows its progress and keeps every edit at its original tick. If an edit fails, you can keep the original replay and continue from the last valid state. A town supports 10,000 changes. Export a replay for histories too long for your messaging app.
 
 | Key | Action |
 | --- | --- |
@@ -42,11 +54,13 @@ Type any word as the city code and you get the town that belongs to it, with its
 | 1, 2, 3 | Normal, 4 times or 16 times the speed |
 | M | Meet someone |
 | N | Open or close the newspaper |
-| +, -, arrows | Zoom and move the map; the mouse wheel and dragging do too |
+| T | Advance to the next paper and pause |
+| B | Open the town book |
+| +, -, arrows | Zoom and move the map, as with the mouse wheel and dragging |
 | 0 | See the whole town |
 | Escape | Put the tool away, or close the panel |
 | C, X | Close or open a street, clear a building |
-| R | Lay a road: press on a street and drag |
+| R | Lay a road by dragging from a street |
 | H, W, S, F, O, P | Build a home, workplace, shop, café, school or park |
 | E, K, L | Call for a festival or a market in a park, or let the river rise |
 | Enter | Use the tool in the middle of the map |
@@ -54,7 +68,7 @@ Type any word as the city code and you get the town that belongs to it, with its
 
 ## Run it
 
-You need [Blood](https://github.com/anomalyco/blood) and `wasm-ld`, which is in Arch's `lld` package.
+Use [Blood 0.0.25](https://github.com/anomalyco/blood/releases/tag/v0.0.25), a C compiler, `wasm-ld` from LLVM's `lld`, Python 3 to serve the files and Node.js 24 or newer for the checks. Playing needs a browser with WebGL2 and WebAssembly.
 
 ```sh
 bin/build    # compiles the city
@@ -64,11 +78,24 @@ bin/pack     # packs it into dist/, to put on any website
 
 ## How it works
 
-The town is simulated in Blood, compiled to WebAssembly, and drawn by plain JavaScript with WebGL2. There are no libraries, and nothing is sent anywhere: it all runs in your browser.
+Blood compiles the simulation to WebAssembly. Plain JavaScript draws it with WebGL2 and a canvas overlay. The static site runs locally in your browser with no third-party requests.
 
 The simulation uses only whole numbers and a random number generator of its own, which is why the same code gives the same town everywhere. Every person looks up their way at each crossing, and crowded streets slow them down.
 
-`blood test` tests the town, and `node bin/check.mjs` tests the compiled program and prints how fast it is. [AGENTS.md](AGENTS.md) says which file does what, and the rules they keep.
+## Verify a change
+
+```sh
+blood check && blood lint && blood test
+bin/build && node bin/check.mjs
+# With bin/serve running in another terminal
+node bin/drive.mjs bin/browser-check.mjs http://127.0.0.1:8361/
+# Also replay the two-market evening at 50,000 residents
+TRUMAN_LARGE=1 LIMIT=240 node bin/drive.mjs bin/browser-check.mjs http://127.0.0.1:8361/
+```
+
+The browser check uses a fresh, hidden Chrome profile. Set `CHROME_BIN` if Chrome has another name. On a machine without a GPU, use `TRUMAN_SWIFTSHADER=1 LIMIT=240`. The GitHub Actions workflow checks correctness and prints timing measurements. The local Node check also enforces the 2 ms rush-hour budget for 10,000 people.
+
+[AGENTS.md](AGENTS.md) maps the source files. [PLAYTEST.md](PLAYTEST.md) describes how to test the first minute with new players.
 
 ## License
 

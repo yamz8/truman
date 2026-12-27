@@ -12,6 +12,8 @@ A town in a browser tab whose people live their own days. Blood simulates it, pl
 - `people.blood`: `pass`, the town through one tick, `step`, everyone through it, and `checksum`.
 - `people_homes.blood`: `populate`: households, their homes, and the places each person goes to.
 - `people_needs.blood`: how needs fall with time and rise with what people do, and who is asleep.
+- `life.blood` handles birthdays at midnight, first jobs, retirement and household moves at 11:00. A year is 56 days.
+- `transit.blood` holds the shuttle timetable and boarding rules, wages, allowances and payments.
 - `people_choices.blood`: what people do next, and why.
 - `lots.blood`: `find_lot`, `build` and `clear`: changes to what stands along the streets.
 - `roads.blood`: closing and opening streets, and new roads and bridges. A road that starts or ends in the middle of a street splits it: the first half keeps its number.
@@ -22,6 +24,7 @@ A town in a browser tab whose people live their own days. Blood simulates it, pl
 - `web.blood`: the only functions the page may call, all named `tc_*`.
 - `testing.blood`: a whole town in memory, for tests. Each file's tests sit beside it in `*_tests.blood`.
 - `web/city.js`: loads the module and owns its arrays. The only JavaScript that knows how they are laid out.
+- `web/replay.js` validates versioned links and advances to each change in order. `web/book.js` handles local saves, bookmarks, compact links and postcards. `web/living.js` draws the weather and buses, lists announced events, plays sound effects and finds a resident affected by an edit.
 - `web/main.js`, `web/index.html`, `web/style.css`: the frame loop, the controls and the link. `web/camera.js` pans, zooms and follows.
 - `web/draw.js`, `web/shaders.js`, `web/town.js`, `web/fair.js`, `web/light.js`: the picture, in WebGL2. `fair.js` lays out what a festival or a market puts up, and where its guests stand. `SHUT_AT` in `draw.js` repeats when `events.blood` shuts a bridge; change them together. `town.js` lays out what stands still, each lot and street on its own, so a change lays out only what it touched; `light.js` is the time of day.
 - `web/diary.js`: a person's memories, told as sentences. `web/news.js`: writes the town's newspaper, one each morning. `web/paper.js`: shows it: thrown beside the clock, folded in its plate, and open to read.
@@ -36,6 +39,9 @@ A town in a browser tab whose people live their own days. Blood simulates it, pl
 - A `priv` name still has to be unique among all files of the namespace.
 - The town can change while it runs. Numbers never move: a cleared building stays in its place as `KIND_GONE`, new ones go at the end, and nobody may be left living in, working at, visiting or walking to a building that's gone. After a change to the streets the page calls `findRoutes`.
 - The same changes at the same ticks give the same town, too. Links count on it: opening one lives the town again up to its `skip`, with every change at its own tick. `node bin/check.mjs` tests that.
+- A household keeps its `family` number when it moves. Neighbors at the same address may have different cupboards. The page reads shuttle positions and event conflicts from Blood.
+- Version 1 includes all changes up to the requested tick. Compact links and exported replays go through the same reader. Keep the original replay available if a change fails. Update the version when changing replay semantics.
+- An edit at exactly 06:00 belongs to the following edition. All previous editions remain searchable. `News.run` also observes the first tick at 11:00 from the second week so that names keep track of moves.
 - Undo is a copy of the town and its names from before the change (`save` and `restore` in `city.js`, `words.js` and `ways.js`), so it goes back in time. Whatever new thing a town or its names keep has to be in those copies.
 - A name once given never changes. Streets are named by their tiles and not by their number, since a road can split one, and what a change adds gets its name after all the others.
 - **Diaries and the newspaper only tell what really happened.** Each `Memory` is written where the thing happens, never made up later, and each sentence is told from memories, events, changes and the arrays. When something can't be told truly from those, it isn't told.
@@ -57,5 +63,7 @@ omarchy agent look page "http://127.0.0.1:PORT/#code=truman&people=1000&skip=490
 ```
 
 To press, drag, touch and type, write a small scenario and run it with `node bin/drive.mjs scenario.mjs`: it is a hidden Chrome too.
+
+Run `node bin/drive.mjs bin/browser-check.mjs http://127.0.0.1:PORT/` for the interactive regression tests. The normal link accepts `v=1`, `tab=diary` with `person`, and `edition` for a particular paper. A compact link starts with `#t1/`.
 
 Serve `web/` yourself with `python3 -m http.server PORT --bind 127.0.0.1` on a port of your own, and stop it when you finish. The link takes `code`, `people`, `speed`, `skip`, `person`, `building`, `changes` and `stats=1`, which shows frame times. `changes=c3l_1a4.h6xm_a.xg3.r4i3-4ia.e1-2f` closes, builds, clears, lays a road and calls for a festival, in that order: a letter and numbers in base 36, with how many ticks later than the one before after the `_`, as `changes.js` explains. `skip` is the tick to start at: 4900 is 8:10 on Monday, 12600 is 21:00, 18900 is the Tuesday rush hour.
