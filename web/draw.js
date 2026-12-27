@@ -328,7 +328,7 @@ export class Painter {
       if (part <= 0) continue
       const { rect, mid: [x, y], bridge } = town.drowned(s, part), r = 0.36 * part
       items.push(...rect, 0, 0, 0, 0)
-      if (bridge) waves.push(x - r, y - r, x + r, y + r, 0xffd147, 0, PATCH.drowned, 0x23304f)
+      if (bridge) waves.push(x - r, y - r, x + r, y + r, 0xffd147, part, PATCH.drowned, 0x23304f)
     }
     this.#layer("drowned", new Float32Array(items), 2)
     this.#layer("waves", new Float32Array(waves), 2)

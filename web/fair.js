@@ -75,15 +75,16 @@ export function festival(g, kit, trees) {
     glow([...middle(box), ...middle(box)], 1.5, 0x9a5a2c)
     solid.push(box)
   }))
-  // A mast in the middle, on a raft when that is the pond, with strings of lights to poles all round.
+  // Strings of lights from pole to pole all round, and from there to a mast on a raft in the pond. A park without a pond
+  // is so small that those would hang over everybody's head.
   const mast = spot(long / 2, mid), poles = ring(g, 0.2), high = 1.12, tall = 2
-  piece(0.3, () => {
-    if (pond) patch([mast[0] - 0.24, mast[1] - 0.24, mast[0] + 0.24, mast[1] + 0.24], 0xc99a6b, { round: 9 })
+  if (pond) piece(0.3, () => {
+    patch([mast[0] - 0.24, mast[1] - 0.24, mast[0] + 0.24, mast[1] + 0.24], 0xc99a6b, { round: 9 })
     block([mast[0] - 0.04, mast[1] - 0.04, mast[0] + 0.04, mast[1] + 0.04], 0, tall, 0xf3e2c6, 0xc7a27c)
   })
   poles.forEach(([x, y], i) => piece(0.34 + 0.2 * i / poles.length, () => pole(block, x, y, high)))
   poles.forEach(([x, y], i) => piece(0.56 + 0.12 * i / poles.length, () => string(light, [x, y, high], [...poles[(i + 1) % poles.length], high], 0.22, 0.16, i * 3)))
-  const spokes = poles.filter((_, i) => poles.length < 20 || i % 2 === 0)
+  const spokes = poles.filter((_, i) => pond && (poles.length < 20 || i % 2 === 0))
   spokes.forEach(([x, y], i) => piece(0.7 + 0.28 * i / spokes.length, () => string(light, [...mast, tall], [x, y, high], big ? 0.27 : 0.2, 0.3, i * 5, 0.3)))
   // Small lights in the trees, lanterns on the pond, and lamps on the beam that swing over the lawn.
   trees.forEach(([x, y, r, z], i) => piece(0.4 + 0.3 * i / trees.length, () => {

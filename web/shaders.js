@@ -159,8 +159,8 @@ flat out vec3 one, two;
 flat out vec2 look;
 void main() {
   rect = a;
-  // A sign is never too small to see.
-  if (b.z == 12. || b.z == 14.) { vec2 mid = (a.xy + a.zw) * .5, r = max((a.zw - a.xy) * .5, lens.w * 7. * toSun.w); rect = vec4(mid - r, mid + r); }
+  // A sign is never too small to see, and that of high water, of which there are few, is seen first of all.
+  if (b.z == 12. || b.z == 14.) { vec2 mid = (a.xy + a.zw) * .5, r = max((a.zw - a.xy) * .5, lens.w * (b.z == 14. ? 14. * b.y : 7.) * toSun.w); rect = vec4(mid - r, mid + r); }
   one = paint(b.x);
   two = paint(b.w);
   look = b.yz;
@@ -242,7 +242,8 @@ void main() {
     float size = half_.x / lens.w, far = abs(e.x) + abs(e.y);
     alpha = clamp((1. - far) * size * .7 + .5, 0., 1.);
     float wave = abs(abs(e.y + .055 * sin(e.x * 15.) - .02) - .17) - .075;
-    c = mix(c, two, max(clamp((far - .85) * size * .7 + .5, 0., 1.), clamp(-wave * size + .5, 0., 1.) * clamp((.62 - far) * size + .5, 0., 1.)));
+    c = mix(c, two, max(clamp((far - .76) * size * .7 + .5, 0., 1.), clamp(-wave * size + .5, 0., 1.) * clamp((.6 - far) * size + .5, 0., 1.)));
+    c = mix(c, vec3(1., .97, .88), clamp((far - .87) * size * .7 + .5, 0., 1.));
     color = vec4(c * mix(1., .9, shadow.w) * alpha, alpha);
     return;
   } else if (fill == 13) {
@@ -528,6 +529,8 @@ void main() {
   if (near > 0.) {
     vec4 body = vec4(0);
     vec2 h = heading, p = vec2(dot(q, vec2(-h.y, h.x)), dot(q, h)) / wide, fall = shadow.xy * .62;
+    // Under a low sun it would come loose from them.
+    fall *= min(1., .42 / max(length(fall), .001));
     over(body, vec3(.10, .10, .22), oval(vec2(dot(q / wide - fall, vec2(-h.y, h.x)), dot(q / wide - fall, h)) * wide, vec2(.46, .32) * wide) * .30 * min(1., sun.r * 3. + .25));
     for (float s = -1.; s < 2.; s += 2.) {
       over(body, vec3(.16, .15, .22), oval((p - vec2(s * .17, s * step_ * .30)) * wide, vec2(.11, .19) * wide));
