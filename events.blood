@@ -1,5 +1,5 @@
 /// What happens in the town: festivals, markets and floods, and what people do about them.
-namespace tinycity
+namespace truman
 
 /// Random streams of the seed for events start here, beyond those of people and far below those of towns.
 priv const EVENT_STREAM: u32 = 0xe000_0000

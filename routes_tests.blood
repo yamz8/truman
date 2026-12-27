@@ -1,4 +1,4 @@
-namespace tinycity
+namespace truman
 
 /// A square of four streets, each `n` tiles, with nodes 0 1 / 2 3.
 fn square() -> (Vec<Node>, Vec<Street>) {

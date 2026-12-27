@@ -1,7 +1,7 @@
 /// The shapes everything shares. The page reads these arrays in place, so every field is 32 bits
 /// and web/city.js names them in the same order. Positions are whole units: 256 to a tile.
 /// A tick is 6 seconds of city time, and ticks count up from midnight of the first day.
-namespace tinycity
+namespace truman
 
 pub const MAP_W: i32 = 160
 pub const MAP_H: i32 = 100

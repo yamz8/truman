@@ -1,4 +1,4 @@
-# Tiny City
+# Truman
 
 A little town in a browser tab where everybody has a life of their own.
 

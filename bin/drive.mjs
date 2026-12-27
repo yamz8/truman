@@ -8,7 +8,7 @@ import path from "node:path"
 import { StringDecoder } from "node:string_decoder"
 import { pathToFileURL } from "node:url"
 const sleep = ms => new Promise(r => setTimeout(r, ms))
-const profile = fs.mkdtempSync(path.join(os.tmpdir(), "tiny-city-chrome-"))
+const profile = fs.mkdtempSync(path.join(os.tmpdir(), "truman-chrome-"))
 const child = spawn("google-chrome-stable", ["--headless=new", "--remote-debugging-pipe", `--user-data-dir=${profile}`, "--use-angle=gl-egl", "--no-first-run", "--no-default-browser-check", "--hide-scrollbars", "--mute-audio", "--window-size=1400,900", "about:blank"], { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] })
 const out = child.stdio[4], dec = new StringDecoder("utf8"), wait = new Map(), on = []
 let id = 0, buf = "", session

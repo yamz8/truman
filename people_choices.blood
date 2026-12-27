@@ -1,5 +1,5 @@
 /// What people do next: their duties first, then the night, then whatever they need most.
-namespace tinycity
+namespace truman
 
 priv const HOUR: i32 = 60 * TICKS_PER_MINUTE
 /// Longer than anybody plans ahead, and short enough to add to a tick.

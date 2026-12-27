@@ -1,4 +1,4 @@
-namespace tinycity
+namespace truman
 
 /// What somebody saw who followed everybody around all the time, to hold the diaries against.
 struct Witness {

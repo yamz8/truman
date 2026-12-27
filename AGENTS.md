@@ -1,4 +1,4 @@
-# Tiny City
+# Truman
 
 A town in a browser tab whose people live their own days. Blood simulates it, plain JavaScript draws it. Load the `blood` skill before editing a `.blood` file.
 
@@ -53,7 +53,7 @@ A town in a browser tab whose people live their own days. Blood simulates it, pl
 `blood check`, `blood lint` and `blood test`, then `bin/build` and `node bin/check.mjs`. Prove a new test by breaking the code it covers and seeing it fail. For anything you can see, look at it by day and by night, without opening a window:
 
 ```sh
-omarchy agent look page "http://127.0.0.1:PORT/#code=tiny-city&people=1000&skip=4900" --size 1400x900 --after 1500 --out /path/shot.png
+omarchy agent look page "http://127.0.0.1:PORT/#code=truman&people=1000&skip=4900" --size 1400x900 --after 1500 --out /path/shot.png
 ```
 
 To press, drag, touch and type, write a small scenario and run it with `node bin/drive.mjs scenario.mjs`: it is a hidden Chrome too.

@@ -1,7 +1,7 @@
 /// The streets. The map is cut in two again and again, the biggest cuts first, and every cut is a
 /// street. What is left between them are the blocks. Cuts that end where another street begins
 /// make crossings, and the others stop at a T, so the town looks grown rather than drawn.
-namespace tinycity
+namespace truman
 
 /// No side of a block is shorter than this, which leaves room for two rows of small lots.
 priv const MIN_SIDE: i32 = 5

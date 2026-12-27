@@ -1,5 +1,5 @@
 /// Lays out a town: its river and streets, and what stands along them.
-namespace tinycity
+namespace truman
 
 /// Random streams of the seed for towns start here, far beyond those of people.
 priv const TOWN_STREAM: u32 = 0xf000_0000

@@ -1,5 +1,5 @@
 /// The town's people through one tick of their lives, and the number that says two towns are the same.
-namespace tinycity
+namespace truman
 
 /// Everyone's needs change once in this many ticks. A few people are due every tick, so no tick is slow.
 pub const TICKS_PER_CHANGE: i32 = 60

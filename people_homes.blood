@@ -1,5 +1,5 @@
 /// Who lives in the town: households, their homes, and the places each person goes to.
-namespace tinycity
+namespace truman
 
 /// Household streams are numbered from here, far above those of single people.
 priv const HOUSEHOLDS: u32 = 0x8000_0000

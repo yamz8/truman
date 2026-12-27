@@ -1,4 +1,4 @@
-namespace tinycity
+namespace truman
 
 /// Everything a change must leave true: lots own their tiles, doors are on open ground, people have somewhere to be.
 fn is_sound(t: Town) -> bool {

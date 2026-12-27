@@ -1,5 +1,5 @@
 /// How people take a change to their town, and how the town is doing.
-namespace tinycity
+namespace truman
 
 /// No household is larger than this. A longer row of people who share a home has come together from several.
 priv const MOST_TOGETHER: u64 = 8

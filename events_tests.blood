@@ -1,4 +1,4 @@
-namespace tinycity
+namespace truman
 
 fn call(mut t: Town, kind: i32, place: i32, tick: i32) -> i32 { call_event(mut t.events, t.buildings, kind, place, tick) }
 

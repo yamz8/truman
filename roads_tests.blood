@@ -1,4 +1,4 @@
-namespace tinycity
+namespace truman
 
 priv const PICTURE: str = ".#=~op"
 

@@ -15,5 +15,5 @@ if [[ -z ${BLOOD_WASM_LD:-} ]] && ! command -v wasm-ld >/dev/null; then
   export BLOOD_WASM_LD
 fi
 
-blood build tinycity.web.run --emit cdylib --target wasm32-unknown-unknown -o web/city.wasm
+blood build truman.web.run --emit cdylib --target wasm32-unknown-unknown -o web/city.wasm
 ls -l web/city.wasm

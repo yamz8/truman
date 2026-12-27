@@ -59,7 +59,7 @@ function link(exact) {
   if (picked) params.set(picked.sort, picked.number)
   history.replaceState(null, "", `#${params}`)
 }
-const codeNow = () => $("code").value.trim() || "tiny-city"
+const codeNow = () => $("code").value.trim() || "truman"
 // A new town at tick `until`, when everybody has got up by default. `plan` has the changes to make on the way there, and when.
 function build(until = 390 * 10, plan = []) {
   wanted = () => {}
@@ -114,7 +114,7 @@ function busy() {
 function open() {
   const params = new URLSearchParams(location.hash.slice(1)), count = Math.floor(Number(params.get("people")))
   const people = count >= 1 && count <= MOST ? count : 1000, skip = params.get("skip")
-  $("code").value = params.get("code") || "tiny-city"
+  $("code").value = params.get("code") || "truman"
   if (![...$("people").options].some(o => Number(o.value) === people)) $("people").add(new Option(people.toLocaleString("en"), people))
   $("people").value = people
   build(skip === null ? undefined : Math.min(LATEST, Math.max(0, Math.floor(Number(skip)) || 0)), unpack(params.get("changes") ?? ""))

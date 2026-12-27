@@ -1,4 +1,4 @@
-namespace tinycity
+namespace truman
 
 /// Builds `kind` in the first spot there is for it, as the page would, and returns what happened.
 fn build_somewhere(mut t: Town, kind: i32, tick: i32) -> Outcome {

@@ -1,5 +1,5 @@
 /// How needs fall with time and rise with what people do.
-namespace tinycity
+namespace truman
 
 /// Nobody awake settles down for longer than this without thinking again.
 /// So someone resting for longer is asleep, and the last half hour of a night is waking up.

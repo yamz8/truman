@@ -1,5 +1,5 @@
 /// Changes to what stands along the streets: where something fits, putting it up and clearing it away.
-namespace tinycity
+namespace truman
 
 /// How large a lot of a kind is at best, and at least: along the street, then away from it. A building on it has `low`
 /// stories, or up to `more` above that. These are the sizes `generate` builds most, outside the centre.

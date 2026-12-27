@@ -1,4 +1,4 @@
-namespace tinycity
+namespace truman
 
 /// Each case tries this many towns, so that one run sees two hundred for every rule.
 priv const TOWNS: u32 = 25

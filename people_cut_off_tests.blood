@@ -1,4 +1,4 @@
-namespace tinycity
+namespace truman
 
 fn set_bridges(mut t: Town, open: bool) {
     for i in 0..t.streets.len() { if t.streets[i].bridge == 1 { set_open(mut t.streets, i, open) } }

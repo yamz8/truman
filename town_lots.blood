@@ -1,6 +1,6 @@
 /// What stands between the streets: a tall centre, a mixed ring round it, yards by the river, and
 /// neighbourhoods of homes, each with a park, shops and a cafe of its own.
-namespace tinycity
+namespace truman
 
 /// How far the centre goes, and the ring round it.
 priv const CENTRE: i32 = 17

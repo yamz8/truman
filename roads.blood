@@ -1,5 +1,5 @@
 /// Changes to the streets: closing and opening them, and new roads and bridges.
-namespace tinycity
+namespace truman
 
 /// A road to be, from tile `from` to tile `to` of row `line` when `level`, or of column `line` when not.
 @derive(Copy)

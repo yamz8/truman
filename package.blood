@@ -1,6 +1,6 @@
-/// Tiny City: a town whose people live their own days, simulated in Blood and drawn by the page.
+/// Truman: a town whose people live their own days, simulated in Blood and drawn by the page.
 Package {
-    name: "tinycity"
+    name: "truman"
     caps: []
     test_caps: []
     ffi: Ffi { symbols: ["tc_*"] }

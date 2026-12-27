@@ -1,5 +1,5 @@
 /// A whole town in memory, for tests.
-namespace tinycity
+namespace truman
 
 pub struct Town {
     tiles: Vec<u8>

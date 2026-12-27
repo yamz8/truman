@@ -1,6 +1,6 @@
 /// What people do when closed streets cut their way home: they turn round, stay with a friend or in a building
 /// that is open, live from there, and look every so often whether they can go home.
-namespace tinycity
+namespace truman
 
 /// Where somebody stays the night when they can't stay with a friend or where they work: an inviting place, not far
 /// from home as the crow flies. These are what each kind of place has against it, in tiles.

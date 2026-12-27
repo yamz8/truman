@@ -1,5 +1,5 @@
 /// Random numbers that are the same on every computer.
-namespace tinycity
+namespace truman
 
 /// The next number of a generator whose state is never zero (xorshift32).
 @overflow(wrap)

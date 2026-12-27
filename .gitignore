@@ -6,6 +6,6 @@
 *.exp
 *.o
 *.obj
-/tinycity
+/truman
 web/city.wasm
 dist/

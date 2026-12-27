@@ -1,5 +1,5 @@
 /// The river: its course over the map, and the places where a bridge could cross it.
-namespace tinycity
+namespace truman
 
 /// The course is worked out in sixteenths of a tile, so that the banks curve smoothly.
 priv const FINE: i32 = 16

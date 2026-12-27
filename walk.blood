@@ -1,5 +1,5 @@
 /// Getting from one door to another along the streets, looking up the way at every crossing.
-namespace tinycity
+namespace truman
 
 /// Farther than any walk: there is no way there now.
 pub const UNREACHABLE: i32 = 1_000_000_000

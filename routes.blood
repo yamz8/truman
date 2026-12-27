@@ -1,6 +1,6 @@
 /// The shortest way between every two nodes. Both tables are `nodes` by `nodes`, row = from:
 /// `next` holds the direction to leave in, `dist` the way's length in tiles.
-namespace tinycity
+namespace truman
 
 /// The node at the other end of `street`.
 pub fn other_end(street: Street, node: i32) -> i32 { if street.a == node { street.b } else { street.a } }

@@ -1,4 +1,4 @@
-namespace tinycity
+namespace truman
 
 /// Everyone is either inside one building or on one street, and the counts say so.
 fn counts_agree(t: Town) -> bool {
