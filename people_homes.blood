@@ -77,7 +77,7 @@ priv fn some_job(mut rng: u32, buildings: [Building], jobs: [i32], home: Buildin
 
 /// When a shift starts and ends, in ticks after midnight. One that ends before it starts goes on into the next day.
 priv fn some_shift(mut rng: u32, nights: bool) -> (i32, i32) {
-    let roll: i32 = random_between(mut rng, 0, if nights { 100 } else { 92 })
+    let roll: i32 = random_between(mut rng, 0, if nights { 100 } else { 90 })
     let quarter: i32 = 15 * TICKS_PER_MINUTE
     let long: i32 = 32 * quarter
     let start: i32 = quarter * if roll < 72 {
@@ -117,6 +117,7 @@ pub fn populate(seed: u32, mut buildings: [Building], mut people: [Person]) {
         let park: i32 = favourite(mut ours, buildings, parks, door)
         let school: i32 = favourite(mut ours, buildings, schools, door)
         let supplies: i32 = random_between(mut ours, 350, 1000)
+        let first: i32 = i.to_i32()
         for member in 0..family.adults + family.children {
             if i == people.len() { break }
             let rng: u32 = seed_stream(seed, i.to_u32() + 1)
@@ -127,7 +128,7 @@ pub fn populate(seed: u32, mut buildings: [Building], mut people: [Person]) {
                 std.num.clamp(family.eldest + random_between(mut rng, -3, 4), 19, 85)
             }
             let p: Person = Person {
-                x: door.door_x, y: door.door_y, place: home, home, shop, park, age, supplies
+                x: door.door_x, y: door.door_y, place: home, home, shop, park, age, supplies, family: first
                 cafe: favourite(mut rng, buildings, cafes, door)
                 speed: if age < 12 || age > 70 { random_between(mut rng, 24, 34) } else { random_between(mut rng, 30, 46) }
                 food: random_between(mut rng, 550, 850)

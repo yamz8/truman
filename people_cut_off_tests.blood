@@ -1,12 +1,12 @@
 namespace truman
 
 fn set_bridges(mut t: Town, open: bool) {
-    for i in 0..t.streets.len() { if t.streets[i].bridge == 1 { set_open(mut t.streets, i, open) } }
+    for i in 0..t.streets.len() { if t.streets[i].bridge == 1 { set_open(mut t.streets, mut t.people, i, open) } }
     build_routes(t.nodes, t.streets, mut t.next, mut t.dist)
 }
 
 fn set_streets(mut t: Town, open: bool) {
-    for i in 0..t.streets.len() { set_open(mut t.streets, i, open) }
+    for i in 0..t.streets.len() { set_open(mut t.streets, mut t.people, i, open) }
     build_routes(t.nodes, t.streets, mut t.next, mut t.dist)
 }
 
@@ -191,7 +191,7 @@ test "who is shut in on a road without a single door goes round the barrier and 
     let home: i32 = move_in(mut t, 8, 3, 8, 4)
     let (lane, _) = street_at(t.nodes, t.streets, 3, 1) ?? (-1, 0)
     // A dead end off a closed lane: its only way out is through the lane.
-    set_open(mut t.streets, lane.to_u64(), false)
+    set_open(mut t.streets, mut t.people, lane.to_u64(), false)
     let stub: u64 = lay(mut t, 3, 2, 8, 2).number.to_u64()
     let far: Street = t.streets[stub]
     t.buildings[home.to_u64()].inside = 0

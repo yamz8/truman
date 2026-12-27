@@ -1,0 +1,62 @@
+/// The shuttle timetable lives in the simulation so a bus and its passengers always agree.
+namespace truman
+
+pub const BUS_SPEED: i32 = 72
+
+/// Each long street has a free shuttle in each direction. After a run there is a minute at the stop.
+/// Returns the distance from the starting crossing after tick "tick", or -1 between services.
+pub fn bus_position(street: Street, reverse: bool, tick: i32) -> i32 {
+    if street.length < 12 * UNIT || !is_open(street) { return -1 }
+    let day: i32 = tick % TICKS_PER_DAY
+    if day < 6 * HOUR || day >= 22 * HOUR { return -1 }
+    let duration: i32 = (street.length + BUS_SPEED - 1) / BUS_SPEED
+    let origin: i32 = if reverse { street.b } else { street.a }
+    let depart: i32 = 6 * HOUR + origin * 7 % (duration + TICKS_PER_MINUTE)
+    if day < depart { return -1 }
+    let elapsed: i32 = (day - depart) % (duration + TICKS_PER_MINUTE)
+    if elapsed >= duration || day - elapsed + duration > 22 * HOUR { return -1 }
+    std.num.min(street.length, (elapsed + 1) * BUS_SPEED)
+}
+
+/// Walkers can board as the bus overtakes them within a tile of the stop. Everyone alights at the next crossing.
+priv fn travel_pace(mut p: Person, street: Street, tick: i32) -> i32 {
+    if p.ahead >= 0 && street.length >= 12 * UNIT {
+        let reverse: bool = p.ahead == street.a
+        let along: i32 = if reverse { street.length - p.along } else { p.along }
+        if p.riding != 0 || along <= UNIT {
+            let bus: i32 = bus_position(street, reverse, tick)
+            if bus > along && bus - along <= BUS_SPEED {
+                p.riding = p.street + 1
+                return bus - along
+            }
+        }
+    }
+    p.riding = 0
+    crowded_pace(p.speed, street)
+}
+
+pub const CAFE_COST: i32 = 10
+
+/// Pay and sales accrue on the same six-minute intervals as needs. Basic food is available even
+/// when somebody is out of pocket. The till counts only the coins that actually changed hands.
+priv fn trade(mut p: Person, mut buildings: [Building], events: [Event], tick: i32) {
+    if p.work < 0 || p.age < 18 {
+        // An allowance on the first round of each day covers the basics between jobs and in retirement.
+        if tick % TICKS_PER_DAY < TICKS_PER_CHANGE { p.balance = std.num.min(1000000, p.balance + 40) }
+    }
+    if p.walking == 1 { return }
+    if p.doing == DO_WORK && p.place == p.work {
+        p.balance = std.num.min(1000000, p.balance + 2)
+        return
+    }
+    if p.doing != DO_EAT && p.doing != DO_SHOP { return }
+    let n: u64 = p.place.to_u64()
+    let kind: i32 = buildings[n].kind
+    let cost: i32 = if p.doing == DO_EAT && kind == KIND_CAFE { CAFE_COST }
+        else if p.doing == DO_SHOP && kind == KIND_SHOP { 4 }
+        else if event_of(events, p) == EVENT_MARKET { 2 }
+        else { 0 }
+    let paid: i32 = std.num.min(p.balance, cost)
+    p.balance -= paid
+    buildings[n].takings += std.num.min(paid, std.i32.MAX - buildings[n].takings)
+}

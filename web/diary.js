@@ -50,7 +50,7 @@ export function during(tick) {
 
 // Everything person `i` remembers as entries of a diary, the newest first. An entry has its `tick` and its `text`, as `tell` makes it.
 export function diary(city, words, i) {
-  const all = recall(city, i), used = new Set(), p = city.people, child = p[i * P.size + P.age] < 18, W = MEMORY
+  const all = recall(city, i), used = new Set(), W = MEMORY
   const X = n => words.who(n), at = n => words.where(n), kindOf = n => words.plots[n].kind
   // The words for this person at this hour. The day has five parts here, so that neither the next part nor the same one tomorrow has the same words
   // again, as long as there are not exactly five ways to say it.
@@ -65,18 +65,22 @@ export function diary(city, words, i) {
   const sameDay = m => TICKS_PER_DAY - 1 - m.tick % TICKS_PER_DAY
   const slept = m => m.other >= 0 ? choose(m, tell`Stayed the night with ${X(m.other)}, at ${at(m.place)}.`, tell`${X(m.other)} had room for the night, at ${at(m.place)}.`, tell`Slept at ${at(m.place)}, with ${X(m.other)}.`)
     : kindOf(m.place) === KIND.work ? choose(m, tell`Slept at work, at ${at(m.place)}.`, tell`Spent the night at ${at(m.place)}.`) : choose(m, tell`Slept ${near(m.place)}.`, tell`Spent the night ${near(m.place)}.`)
-  const duty = m => child ? choose(m, tell`Goes to ${at(m.place)} now.`, tell`Has a new school: ${at(m.place)}.`) : choose(m, tell`Works at ${at(m.place)} now.`, tell`Found work at ${at(m.place)}.`)
+  // A school memory stays one even after the pupil grows up or the school closes.
+  const school = m => kindOf(m.place) === KIND.school
+  const duty = m => school(m) ? choose(m, tell`Goes to ${at(m.place)} now.`, tell`Has a new school: ${at(m.place)}.`) : choose(m, tell`Works at ${at(m.place)} now.`, tell`Found work at ${at(m.place)}.`)
 
   const TOLD = {
+    [W.birthday]: m => tell`Turned ${m.other}.`,
+    [W.retired]: m => tell`Retired from ${at(m.place)}.`,
     [W.moved]: m => clearedAt(city, m.other, m.tick) ? choose(m, tell`${at(m.other)} was cleared away. Lives at ${at(m.place)} now.`, tell`Moved to ${at(m.place)}, as ${at(m.other)} was cleared away.`)
       : choose(m, tell`Moved from ${at(m.other)} to ${at(m.place)}.`, tell`New home: ${at(m.place)}. Before, it was ${at(m.other)}.`, tell`Left ${at(m.other)} for a new home at ${at(m.place)}.`),
     [W.duty]: m => m.other < 0 ? duty(m) : clearedAt(city, m.other, m.tick) ? tell`${at(m.other)} was cleared away. ${duty(m)}`
       : choose(m, tell`Changed from ${at(m.other)} to ${at(m.place)}.`, tell`Left ${at(m.other)} for ${at(m.place)}.`),
-    [W.idle]: m => child ? tell`${at(m.place)} was cleared away, and there is no other school.` : choose(m, tell`Lost work when ${at(m.place)} was cleared away.`, tell`${at(m.place)} was cleared away, and the work there went with it.`),
+    [W.idle]: m => school(m) ? tell`${at(m.place)} was cleared away, and there is no other school.` : choose(m, tell`Lost work when ${at(m.place)} was cleared away.`, tell`${at(m.place)} was cleared away, and the work there went with it.`),
     [W.turnedOut](m) {
       const same = one => one.tick === m.tick, moved = take(m, W.moved, 0, same), next = take(m, W.duty, 0, same), idle = take(m, W.idle, 0, same)
       const was = choose(m, tell`Was ${near(m.place)} when it was cleared away.`, tell`Had to leave ${at(m.place)}, as it was cleared away.`, tell`Was still inside when ${at(m.place)} was cleared away.`)
-      return tell`${was}${moved ? tell` Lives at ${at(moved.place)} now.` : ""}${next ? tell` ${duty(next)}` : ""}${idle ? child ? " There is no other school." : " There is no other work for now." : ""}`
+      return tell`${was}${moved ? tell` Lives at ${at(moved.place)} now.` : ""}${next ? tell` ${duty(next)}` : ""}${idle ? school(idle) ? " There is no other school." : " There is no other work for now." : ""}`
     },
     [W.cutOff](m) {
       const way = m.other >= 0 ? words.street(m.other) : "", wrong = way && trouble(city, m.other, m.tick), from = m.place >= 0 ? tell` from ${at(m.place)}` : ""
@@ -110,7 +114,7 @@ export function diary(city, words, i) {
     },
     [W.missed]: m => choose(m, tell`Rang at ${X(m.other)}’s door, but nobody opened.`, tell`Went to see ${X(m.other)}, and found nobody in.`, tell`Knocked at ${X(m.other)}’s. No answer.`),
     [W.late](m) {
-      const late = minutesLong(m.other), to = child ? "school" : "work"
+      const late = minutesLong(m.other), to = school(m) ? "school" : "work"
       return choose(m, tell`Got to ${to} ${late} late, at ${at(m.place)}.`, tell`Was ${late} late at ${at(m.place)}.`, tell`Came in ${late} late. ${at(m.place)} had started without them.`)
     },
     [W.tried](m) {

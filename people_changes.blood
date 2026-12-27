@@ -1,8 +1,6 @@
 /// How people take a change to their town, and how the town is doing.
 namespace truman
 
-/// No household is larger than this. A longer row of people who share a home has come together from several.
-priv const MOST_TOGETHER: u64 = 8
 /// How many tiles farther people look for a home or a job rather than take one as crowded as the average.
 priv const CROWDED: i64 = 30
 /// How many people more than its fair share a new home or workplace draws, so that something happens in a small town too.
@@ -44,12 +42,11 @@ priv fn tiles_between(from: Building, to: Building, streets: [Street], dist: [u1
     std.num.min(way_length(from, to, streets, dist, nodes), UNREACHABLE) / UNIT
 }
 
-/// The building in `all` that is best for someone from `from`: near, and not crowded. Not one of `but`, and -1 when there is no other.
-priv fn roomy_place(all: Roster, from: Building, but: [i32; 2], streets: [Street], buildings: [Building], dist: [u16], nodes: u64) -> i32 {
+/// The building in `all` that is best for someone from `from`: near, and not crowded. -1 when there is none.
+priv fn roomy_place(all: Roster, from: Building, streets: [Street], buildings: [Building], dist: [u16], nodes: u64) -> i32 {
     let best: i32 = -1
     let least: i64 = std.i64.MAX
     for place in all.places {
-        if place == but[0] || place == but[1] { continue }
         let b: Building = buildings[place.to_u64()]
         let crowd: i64 = all.heads[place.to_u64()].to_i64() * all.room.to_i64() * CROWDED / (room_in(b).to_i64() * std.num.max(all.everybody, 1).to_i64())
         let cost: i64 = tiles_between(from, b, streets, dist, nodes).to_i64() + crowd
@@ -81,25 +78,6 @@ priv fn suits_better(new: i32, own: i32, home: Building, streets: [Street], buil
     let far: i32 = tiles_between(home, buildings[own.to_u64()], streets, dist, nodes)
     let near: i32 = tiles_between(home, buildings[new.to_u64()], streets, dist, nodes)
     near * 3 < far * 2 && far - near >= WORTHWHILE
-}
-
-/// Where the family that begins with person `first` ends: the first person who isn't one of them.
-priv fn family_end(people: [Person], first: u64) -> u64 {
-    let (_, last) = household(people, first)
-    if last - first <= MOST_TOGETHER { return last }
-    // Several families in a row share this home. The grown-ups of a family come before its children, and are of an age.
-    let end: u64 = first + 1
-    while end < last && end - first < MOST_TOGETHER {
-        let grown: bool = people[end].age >= 18
-        if grown && (people[end - 1].age < 18 || (people[end].age - people[first].age).abs() > 6) { break }
-        end += 1
-    }
-    end
-}
-
-/// The homes of the people before and after a family. It can't have either, or the two would become one household.
-priv fn homes_beside(people: [Person], first: u64, end: u64) -> [i32; 2] {
-    [if first > 0 { people[first - 1].home } else { -1 }, if end < people.len() { people[end].home } else { -1 }]
 }
 
 /// Gives the family from `first` up to `end` the home `to`, and shops, cafes and parks nearer to it.
@@ -141,7 +119,7 @@ priv fn fill_home(mut people: [Person], mut memories: [Memory], nodes: [Node], s
     let door: Building = buildings[new.to_u64()]
     let homes: Roster = roster_of(people, buildings, KIND_HOME)
     let share: i32 = CURIOUS + fair_share(homes, door, homes.everybody)
-    // Homes nobody can move from: there is no way, or they'd stand next to a family that is in already.
+    // Homes cut off from the new one can wait.
     let passed: Vec<bool> = Vec.filled(buildings.len(), false)
     while homes.heads[new.to_u64()] < share {
         let fullest: i32 = -1
@@ -154,26 +132,16 @@ priv fn fill_home(mut people: [Person], mut memories: [Memory], nodes: [Node], s
             most = crowd
         }
         if fullest < 0 { break }
-        let moved: bool = false
-        if is_way(door, buildings[fullest.to_u64()], streets, dist, nodes.len()) {
-            let first: u64 = 0
-            while first < people.len() && !moved {
-                if people[first].home != fullest {
-                    first += 1
-                    continue
-                }
-                let end: u64 = family_end(people, first)
-                let beside: [i32; 2] = homes_beside(people, first, end)
-                if beside[0] != new && beside[1] != new {
-                    move_house(mut people, mut memories, first, end, new, mut homes, streets, buildings, dist, nodes.len(), tick, mut outcome)
-                    // Who is on the way home goes to the new one.
-                    for i in first..end { if people[i].walking == 1 && people[i].place == fullest { turn_to(mut people[i], new, nodes, streets, buildings, dist) } }
-                    moved = true
-                }
-                first = end
-            }
+        if !is_way(door, buildings[fullest.to_u64()], streets, dist, nodes.len()) {
+            passed[fullest.to_u64()] = true
+            continue
         }
-        if !moved { passed[fullest.to_u64()] = true }
+        let first: u64 = 0
+        while people[first].home != fullest { first += 1 }
+        let (_, end) = household(people, first)
+        move_house(mut people, mut memories, first, end, new, mut homes, streets, buildings, dist, nodes.len(), tick, mut outcome)
+        // Who is on the way home goes to the new one.
+        for i in first..end { if people[i].walking == 1 && people[i].place == fullest { turn_to(mut people[i], new, nodes, streets, buildings, dist) } }
     }
 }
 
@@ -211,21 +179,25 @@ priv fn take_desks(mut people: [Person], mut memories: [Memory], mut who: Vec<(i
     who.sort()
     for n in 0..who.len() {
         let i: u64 = who[n].1.to_u64()
-        if n >= share && (people[i].age >= 18 || people[i].home != people[who[n - 1].1.to_u64()].home) { break }
-        remember(mut memories, i, Memory { tick, what: MEM_DUTY, place: new, other: people[i].work })
-        people[i].work = new
+        if n >= share && (people[i].age >= 18 || people[i].family != people[who[n - 1].1.to_u64()].family) { break }
+        take_job(mut people, mut memories, i, new, tick)
         outcome.duties += 1
-        if people[i].starts != people[i].ends { continue }
-        // Their first job ever. Somebody grown-up is always at home at night with the children.
-        let (first, end) = household(people, i)
-        let children: bool = false
-        for member in first..end { if people[member].age < 18 { children = true } }
-        let rng: u32 = people[i].rng
-        let (starts, ends) = some_shift(mut rng, !children)
-        people[i].rng = rng
-        people[i].starts = starts
-        people[i].ends = ends
     }
+}
+
+/// Their first job needs new hours. An adult in a family with children can always take a day shift.
+priv fn take_job(mut people: [Person], mut memories: [Memory], i: u64, new: i32, tick: i32) {
+    remember(mut memories, i, Memory { tick, what: MEM_DUTY, place: new, other: people[i].work })
+    people[i].work = new
+    if people[i].starts != people[i].ends { return }
+    let (first, end) = household(people, i)
+    let children: bool = false
+    for member in first..end { if people[member].age < 18 { children = true } }
+    let rng: u32 = people[i].rng
+    let (starts, ends) = some_shift(mut rng, !children)
+    people[i].rng = rng
+    people[i].starts = starts
+    people[i].ends = ends
 }
 
 /// Building `which` is about to be cleared away: everyone who lives, works or goes there finds another, or has none
@@ -274,10 +246,8 @@ priv fn rehouse(mut people: [Person], mut memories: [Memory], streets: [Street],
             first += 1
             continue
         }
-        let end: u64 = family_end(people, first)
-        let to: i32 = roomy_place(homes, door, homes_beside(people, first, end), streets, buildings, dist, nodes)
-        // With so few homes left there is no choice.
-        if to < 0 { to = roomy_place(homes, door, [-1, -1], streets, buildings, dist, nodes) }
+        let (_, end) = household(people, first)
+        let to: i32 = roomy_place(homes, door, streets, buildings, dist, nodes)
         move_house(mut people, mut memories, first, end, to, mut homes, streets, buildings, dist, nodes, tick, mut outcome)
         first = end
     }
@@ -290,7 +260,7 @@ priv fn reassign(mut people: [Person], mut memories: [Memory], streets: [Street]
     for i in 0..people.len() {
         if people[i].work != old { continue }
         let home: i32 = people[i].home
-        let to: i32 = if kind == KIND_SCHOOL && last < i && people[last].home == home { people[last].work } else { roomy_place(desks, buildings[home.to_u64()], [-1, -1], streets, buildings, dist, nodes) }
+        let to: i32 = if kind == KIND_SCHOOL && last < i && people[last].family == people[i].family { people[last].work } else { roomy_place(desks, buildings[home.to_u64()], streets, buildings, dist, nodes) }
         people[i].work = to
         if to >= 0 {
             desks.heads[to.to_u64()] += 1

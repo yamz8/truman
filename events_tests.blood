@@ -111,6 +111,33 @@ test "a festival draws a crowd, which goes home happier and is in bed on time" {
     assert abed * 100 >= many * 95
 }
 
+test "an old friend can draw someone to a festival and meet them there" {
+    let t: Town = Town.new(62, 3)
+    let park: i32 = good_park(t.buildings, 0)
+    let starts: i32 = 18 * HOUR
+    let party: Event = Event { kind: EVENT_FESTIVAL, place: park, starts, ends: starts + CALLED, state: NOW }
+    t.events[0] = party
+    t.people[0].friend = 1
+    t.people[0].old_friend = 2
+    assert !is_drawn(party, t.people, 0, starts)
+    t.people[2].place = park
+    t.people[2].doing = DO_PLAY
+    t.people[2].walking = 1
+    assert is_drawn(party, t.people, 0, starts)
+    t.people[0].place = park
+    t.people[0].doing = DO_PLAY
+    join_event(mut t.people, mut t.memories, mut t.events, 0, starts)
+    assert memory_of(t, 0, MEM_FESTIVAL, starts).other == -1
+    t.people[2].walking = 0
+    join_event(mut t.people, mut t.memories, mut t.events, 2, starts + 1)
+    t.people[1].friend = -1
+    t.people[1].old_friend = 2
+    t.people[1].place = park
+    t.people[1].doing = DO_PLAY
+    join_event(mut t.people, mut t.memories, mut t.events, 1, starts + 2)
+    assert memory_of(t, 1, MEM_FESTIVAL, starts + 2).other == 2
+}
+
 test "on market day people near the market do their shopping there, and come home with full bags" {
     let t: Town = Town.new(63, 1000)
     let _ = t.run(0, 7 * TICKS_PER_DAY)
@@ -182,6 +209,61 @@ test "a flood stands on bridges and nobody stays on them, some are cut off, and 
     assert parted > 50
 }
 
+test "a flood announced for later leaves the bridges under the present flood" {
+    // In the town called bridge the forecast on Friday at five comes during Thursday's flood.
+    let t: Town = Town.new(3937928720, 0)
+    let five: i32 = 4 * TICKS_PER_DAY + TOLD_AT
+    assert call(mut t, EVENT_FLOOD, -1, five - 10 * HOUR) == POSSIBLE
+    assert pass_events(mut t.events, t.tiles, t.nodes, mut t.streets, t.buildings, t.seed, five - 1)
+    let wet: i32 = count_wet(t)
+    assert wet == 2
+    for tick in five..five + 2 {
+        assert !pass_events(mut t.events, t.tiles, t.nodes, mut t.streets, t.buildings, t.seed, tick)
+        assert count_wet(t) == wet
+    }
+    let later: i32 = 0
+    for e in t.events { if e.kind == EVENT_FLOOD && e.state == TO_COME { later = e.starts } }
+    let ends: i32 = latest(t, EVENT_FLOOD).ends
+    assert later > ends
+    assert pass_events(mut t.events, t.tiles, t.nodes, mut t.streets, t.buildings, t.seed, ends)
+    assert count_wet(t) == 0
+    assert pass_events(mut t.events, t.tiles, t.nodes, mut t.streets, t.buildings, t.seed, later + RISING)
+    assert count_wet(t) > 0
+}
+
+test "two fairs can share a town but not the same park at the same time" {
+    let t: Town = Town.new(64, 0)
+    let parks: Vec<i32> = all_of(t.buildings, KIND_PARK)
+    let noon: i32 = 12 * HOUR
+    let before: Vec<Event> = t.events.clone()
+    assert can_call_event(t.events, t.buildings, EVENT_FESTIVAL, parks[0], noon) == POSSIBLE
+    assert can_call_event(t.events, t.buildings, EVENT_FESTIVAL, -1, noon) == NO_PARK
+    assert t.events == before
+    assert call(mut t, EVENT_FESTIVAL, parks[0], noon) == POSSIBLE
+    assert can_call_event(t.events, t.buildings, EVENT_MARKET, parks[0], noon) == NOT_NOW
+    assert call(mut t, EVENT_MARKET, parks[0], noon) == NOT_NOW
+    assert can_call_event(t.events, t.buildings, EVENT_MARKET, parks[0], noon + CALLED) == POSSIBLE
+    assert call(mut t, EVENT_MARKET, parks[1], noon) == POSSIBLE
+}
+
+test "clearing a park while paused releases future bookings and closes its fair immediately" {
+    let t: Town = Town.new(65, 0)
+    let parks: Vec<i32> = all_of(t.buildings, KIND_PARK)
+    let noon: i32 = 12 * HOUR
+    let one: i32 = noon + HOUR
+    assert call(mut t, EVENT_MARKET, parks[0], noon) == POSSIBLE
+    let _ = t.run(noon, one)
+    assert latest(t, EVENT_MARKET).state == NOW
+    assert enter(mut t.events, Event { kind: EVENT_FESTIVAL, place: parks[0], told: noon, starts: 18 * HOUR, ends: 23 * HOUR }) == POSSIBLE
+    assert call(mut t, EVENT_FLOOD, -1, one) == POSSIBLE
+    cancel_events(mut t.events, parks[0], one)
+    for e in t.events {
+        if e.kind == EVENT_NONE { continue }
+        if e.kind == EVENT_FLOOD { assert e.state != OVER } else { assert e.state == OVER && e.ends == one }
+    }
+    assert can_call_event(t.events, t.buildings, EVENT_MARKET, parks[1], one) == POSSIBLE
+}
+
 test "a festival the player calls for begins soon and draws people at any hour of the day, and only one at a time" {
     let t: Town = Town.new(64, 1000)
     let noon: i32 = 12 * HOUR + 70
@@ -194,8 +276,9 @@ test "a festival the player calls for begins soon and draws people at any hour o
     assert call(mut t, 7, place, noon) == NOT_NOW
     assert call(mut t, EVENT_FESTIVAL, place, noon) == POSSIBLE
     assert call(mut t, EVENT_FESTIVAL, parks[0], noon) == NOT_NOW
-    // Another kind of event can be at the same time.
-    assert call(mut t, EVENT_MARKET, parks[0], noon) == POSSIBLE
+    // Another kind of event can be at the same time in another park.
+    let other: i32 = if place == parks[0] { parks[1] } else { parks[0] }
+    assert call(mut t, EVENT_MARKET, other, noon) == POSSIBLE
     let _ = t.run(noon, noon + HOUR / 2)
     let party: Event = latest(t, EVENT_FESTIVAL)
     assert party.state == NOW && party.place == place

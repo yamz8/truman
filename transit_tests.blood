@@ -1,0 +1,51 @@
+namespace truman
+
+test "a shuttle carries walkers together from its stop, in either direction, on open streets only" {
+    let s: Street = Street { a: 0, b: 1, length: 16 * UNIT, load: 8 }
+    for reverse in [false, true] {
+        let tick: i32 = 6 * HOUR + if reverse { 7 } else { 0 }
+        let along: i32 = if reverse { s.length - 12 } else { 12 }
+        let p: Person = Person { walking: 1, street: 3, ahead: if reverse { 0 } else { 1 }, along }
+        assert bus_position(s, reverse, tick - 1) == -1
+        assert travel_pace(mut p, s, tick) == BUS_SPEED - 12
+        assert p.riding == 4
+        p.along = if reverse { s.length - BUS_SPEED } else { BUS_SPEED }
+        assert travel_pace(mut p, s, tick + 1) == BUS_SPEED
+        assert travel_pace(mut p, Street { wet: 1, ..s }, tick + 2) == crowded_pace(p.speed, s)
+        assert p.riding == 0
+        assert bus_position(Street { open: 0, ..s }, reverse, tick) == -1
+        assert bus_position(s, reverse, 22 * HOUR) == -1
+    }
+}
+
+test "only time spent at work earns pay, and a cafe cannot charge more than a customer has" {
+    let places: [Building; 2] = [Building { kind: KIND_WORK }, Building { kind: KIND_CAFE }]
+    let p: Person = Person { doing: DO_WORK, work: 0, place: 0, walking: 1, balance: 1 }
+    trade(mut p, mut places, [], 30)
+    assert p.balance == 1
+    p.walking = 0
+    trade(mut p, mut places, [], 90)
+    assert p.balance == 3
+    p.place = 1
+    p.doing = DO_EAT
+    trade(mut p, mut places, [], 150)
+    assert p.balance == 0 && places[1].takings == 3
+    trade(mut p, mut places, [], 210)
+    assert p.balance == 0 && places[1].takings == 3
+}
+
+test "someone short of money skips cafe treats but still eats a meal" {
+    let people: [Person; 1] = [Person { home: 0, place: 0, cafe: 1, joy: 100, food: 500, balance: CAFE_COST - 1 }]
+    let places: [Building; 2] = [Building {}, Building { kind: KIND_CAFE, along: UNIT }]
+    let noon: i32 = 12 * HOUR
+    let plan: Plans = plans(people, 0, [], places, [], 0, noon)
+    for balance in [CAFE_COST - 1, CAFE_COST] {
+        people[0].balance = balance
+        people[0].food = 500
+        let meal = wish_of(people, [], 0, plan, noon + 3 * HOUR, 0, [], places, [], 0, noon)
+        assert meal == (DO_EAT, if balance < CAFE_COST { 0 } else { 1 })
+        people[0].food = 800
+        let treat = wish_of(people, [], 0, plan, noon + 3 * HOUR, 18, [], places, [], 0, noon)
+        assert treat == if balance < CAFE_COST { (DO_PLAY, 0) } else { (DO_EAT, 1) }
+    }
+}

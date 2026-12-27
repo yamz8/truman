@@ -46,6 +46,33 @@ pub fn call_event(mut events: [truman.Event], buildings: [truman.Building], kind
     truman.call_event(mut events, buildings, kind, place, tick)
 }
 
+/// The preview must use the same timetable as the event itself.
+@export("tc_can_call_event")
+pub fn can_call_event(events: [truman.Event], buildings: [truman.Building], kind: i32, place: i32, tick: i32) -> i32 {
+    truman.can_call_event(events, buildings, kind, place, tick)
+}
+
+@export("tc_event_start")
+pub fn event_start(kind: i32, tick: i32) -> i32 { truman.event_start(kind, tick) }
+
+@export("tc_bus_position")
+pub fn bus_position(streets: [truman.Street], which: u32, reverse: u32, tick: i32) -> i32 {
+    truman.bus_position(streets[which.to_u64()], reverse != 0, tick)
+}
+
+/// The person is already counted on their own street. Allow for them joining the next one.
+@export("tc_pace")
+pub fn pace(streets: [truman.Street], which: u32, people: [truman.Person], who: u32) -> i32 {
+    let person: view truman.Person = people[who.to_u64()]
+    let street: truman.Street = streets[which.to_u64()]
+    if person.street != which.to_i32() {
+        street.load += 1
+    } else if person.riding == person.street + 1 {
+        return truman.BUS_SPEED
+    }
+    truman.crowded_pace(person.speed, street)
+}
+
 /// Where a building of `kind` would stand around tile `x`, `y`. Returns the reason, and the lot in `lot`.
 @export("tc_find_lot")
 pub fn find_lot(tiles: [u8], nodes: [truman.Node], streets: [truman.Street], x: i32, y: i32, kind: i32, mut lot: [truman.Building]) -> i32 {
@@ -60,12 +87,15 @@ pub fn build(mut tiles: [u8], nodes: [truman.Node], mut streets: [truman.Street]
 }
 
 @export("tc_clear")
-pub fn clear(mut tiles: [u8], nodes: [truman.Node], mut streets: [truman.Street], mut buildings: [truman.Building], mut people: [truman.Person], mut memories: [truman.Memory], dist: [u16], which: u32, tick: i32, mut outcome: [truman.Outcome]) {
+pub fn clear(mut tiles: [u8], nodes: [truman.Node], mut streets: [truman.Street], mut buildings: [truman.Building], mut people: [truman.Person], mut memories: [truman.Memory], mut events: [truman.Event], dist: [u16], which: u32, tick: i32, mut outcome: [truman.Outcome]) {
     outcome[0] = truman.clear(mut tiles, nodes, mut streets, mut buildings, mut people, mut memories, dist, which.to_u64(), tick)
+    if outcome[0].reason == truman.POSSIBLE { truman.cancel_events(mut events, which.to_i32(), tick) }
 }
 
 @export("tc_set_open")
-pub fn set_open(mut streets: [truman.Street], which: u32, open: u32) { truman.set_open(mut streets, which.to_u64(), open != 0) }
+pub fn set_open(mut streets: [truman.Street], mut people: [truman.Person], which: u32, open: u32) {
+    truman.set_open(mut streets, mut people, which.to_u64(), open != 0)
+}
 
 @export("tc_plan_road")
 pub fn plan_road(tiles: [u8], nodes: [truman.Node], streets: [truman.Street], x0: i32, y0: i32, x1: i32, y1: i32) -> i32 {

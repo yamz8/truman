@@ -55,7 +55,8 @@ priv fn pass_events(mut events: [Event], tiles: [u8], nodes: [Node], mut streets
         if e.kind == EVENT_NONE || e.state == OVER { continue }
         if e.place >= 0 && buildings[e.place.to_u64()].kind != KIND_PARK { e.ends = tick }
         e.state = if tick >= e.ends { OVER } else if tick >= e.starts { NOW } else { TO_COME }
-        if e.kind == EVENT_FLOOD {
+        // A forecast must not open bridges under today's flood. Its last tick still dries them.
+        if e.kind == EVENT_FLOOD && e.state != TO_COME {
             e.level = river_level(e, seed, tick)
             if wet_bridges(mut streets, seed, e.level) { turned = true }
         }
@@ -103,16 +104,17 @@ priv fn plan_flood(mut events: [Event], seed: u32, today: i32, tick: i32) {
     let _ = enter(mut events, Event { kind: EVENT_FLOOD, told: tick, starts, ends: starts + 14 * HOUR + random_between(mut rng, 0, 17) * QUARTER })
 }
 
-/// Puts a new event into an empty slot, or into that of the event that has been over the longest. The reason is
-/// `POSSIBLE`, or why it can't be.
-priv fn enter(mut events: [Event], event: Event) -> i32 {
-    if event.kind != EVENT_FLOOD && event.place < 0 { return NO_PARK }
+/// Looks for a free slot or the event that has been over longest. The preview and the booking use the same rules.
+priv fn event_slot(events: [Event], event: Event) -> (i32, u64) {
+    if event.kind == EVENT_NONE { return (NOT_NOW, 0) }
+    if event.kind != EVENT_FLOOD && event.place < 0 { return (NO_PARK, 0) }
     let slot: i32 = -1
     let longest: i32 = std.i32.MAX
     for i in 0..events.len() {
         let e: Event = events[i]
         if e.kind != EVENT_NONE && e.state != OVER {
-            if e.kind == event.kind && e.starts < event.ends + APART && event.starts < e.ends + APART { return NOT_NOW }
+            if e.kind == event.kind && e.starts < event.ends + APART && event.starts < e.ends + APART { return (NOT_NOW, 0) }
+            if e.place == event.place && e.starts < event.ends && event.starts < e.ends { return (NOT_NOW, 0) }
             continue
         }
         let since: i32 = if e.kind == EVENT_NONE { -1 } else { e.ends }
@@ -121,19 +123,45 @@ priv fn enter(mut events: [Event], event: Event) -> i32 {
             slot = i.to_i32()
         }
     }
-    if slot < 0 { return NOT_NOW }
-    events[slot.to_u64()] = event
-    POSSIBLE
+    if slot < 0 { (NOT_NOW, 0) } else { (POSSIBLE, slot.to_u64()) }
+}
+
+priv fn enter(mut events: [Event], event: Event) -> i32 {
+    let (reason, slot) = event_slot(events, event)
+    if reason == POSSIBLE { events[slot] = event }
+    reason
+}
+
+/// A flood begins at once. A fair begins on the next quarter of an hour that leaves people time to come.
+pub fn event_start(kind: i32, tick: i32) -> i32 {
+    if kind == EVENT_FLOOD { tick } else { (tick + 2 * QUARTER) / QUARTER * QUARTER }
+}
+
+priv fn called_event(buildings: [Building], kind: i32, place: i32, tick: i32) -> Event {
+    let starts: i32 = event_start(kind, tick)
+    if kind == EVENT_FLOOD { return Event { kind, told: tick, starts, ends: starts + CALLED_FLOOD } }
+    if kind != EVENT_FESTIVAL && kind != EVENT_MARKET { return Event {} }
+    if place < 0 || place.to_u64() >= buildings.len() || buildings[place.to_u64()].kind != KIND_PARK { return Event { kind } }
+    Event { kind, place, told: tick, starts, ends: starts + CALLED }
+}
+
+/// Whether the player can call for this event here and now, without booking it.
+pub fn can_call_event(events: [Event], buildings: [Building], kind: i32, place: i32, tick: i32) -> i32 {
+    event_slot(events, called_event(buildings, kind, place, tick)).0
 }
 
 /// Calls for an event of `kind`, in building `place` when it needs one. The reason is `POSSIBLE`, or why it can't be.
 pub fn call_event(mut events: [Event], buildings: [Building], kind: i32, place: i32, tick: i32) -> i32 {
-    if kind == EVENT_FLOOD { return enter(mut events, Event { kind, told: tick, starts: tick, ends: tick + CALLED_FLOOD }) }
-    if kind != EVENT_FESTIVAL && kind != EVENT_MARKET { return NOT_NOW }
-    if place < 0 || place.to_u64() >= buildings.len() || buildings[place.to_u64()].kind != KIND_PARK { return NO_PARK }
-    // On the next quarter of an hour that leaves people the time to come.
-    let starts: i32 = (tick + 2 * QUARTER) / QUARTER * QUARTER
-    enter(mut events, Event { kind, place, told: tick, starts, ends: starts + CALLED })
+    enter(mut events, called_event(buildings, kind, place, tick))
+}
+
+/// Clearing a park ends its fairs even when the town is paused.
+pub fn cancel_events(mut events: [Event], place: i32, tick: i32) {
+    for e in mut events {
+        if e.kind == EVENT_NONE || e.state == OVER || e.place != place { continue }
+        e.ends = tick
+        e.state = OVER
+    }
 }
 
 /// The park that suits an event best but for `rank` others, or -1 when there is none: a large one, and near to where people live.
@@ -214,12 +242,20 @@ priv fn event_wish(events: [Event], people: [Person], i: u64, base: i32, free: i
     .None
 }
 
+/// A friend on the way can draw others along but only somebody already there can appear in a memory.
+priv fn festival_friend(people: [Person], i: u64, place: i32, on_the_way: bool) -> i32 {
+    for friend in [people[i].friend, people[i].old_friend] {
+        if friend < 0 { continue }
+        let p: view Person = people[friend.to_u64()]
+        if p.place == place && p.doing == DO_PLAY && (on_the_way || p.walking == 0) { return friend }
+    }
+    -1
+}
+
 /// Whether person `i` cares to go to festival `e`. A household is of one mind about it, and a friend who goes takes others along.
 priv fn is_drawn(e: Event, people: [Person], i: u64, tick: i32) -> bool {
-    let friend: i32 = people[i].friend
-    let joins: bool = friend >= 0 && people[friend.to_u64()].place == e.place && people[friend.to_u64()].doing == DO_PLAY
-    let (first, _) = household(people, i)
-    let mood: i32 = (seed_stream(e.starts.to_u32(), first.to_u32()) % 100).to_i32()
+    let joins: bool = festival_friend(people, i, e.place, true) >= 0
+    let mood: i32 = (seed_stream(e.starts.to_u32(), people[i].family.to_u32()) % 100).to_i32()
     // By day most people are at work or at school, so nearly everybody else has to come to make it a crowd.
     let by_day: bool = e.starts % TICKS_PER_DAY < 16 * HOUR
     mood < if joins || by_day { 80 } else { 45 }
@@ -253,9 +289,8 @@ priv fn join_event(mut people: [Person], mut memories: [Memory], mut events: [Ev
         for m in memories[i * MEMORIES..(i + 1) * MEMORIES] { if m.what == what && m.place == place && m.tick >= e.starts { been = true } }
         if !been { e.guests += 1 }
     }
-    let friend: i32 = p.friend
-    let together: bool = friend >= 0 && people[friend.to_u64()].place == place && event_of(events, people[friend.to_u64()]) == kind
-    remember(mut memories, i, Memory { tick, what, place, other: if together && kind == EVENT_FESTIVAL { friend } else { -1 } })
+    let other: i32 = if kind == EVENT_FESTIVAL { festival_friend(people, i, place, false) } else { -1 }
+    remember(mut memories, i, Memory { tick, what, place, other })
 }
 
 /// Counts whoever is in a park for the fun of it when a festival begins there.

@@ -21,10 +21,14 @@ fn clear_all(mut t: Town, kind: i32, tick: i32) { for which in all_of(t.building
 
 fn pulse_of(t: Town, tick: i32) -> Pulse { pulse(t.people, t.nodes, t.streets, t.buildings, t.dist, tick) }
 
-/// For each person whether they share a home with the one before them. This never changes when families move as they should.
-fn bonds(t: Town) -> Vec<bool> {
-    let shared: Vec<bool> = []
-    for i in 0..t.people.len() { shared.push(i > 0 && t.people[i].home == t.people[i - 1].home) }
+/// Families stay together even when several of them move to the same address.
+fn bonds(t: Town) -> Vec<i32> {
+    let shared: Vec<i32> = []
+    for i in 0..t.people.len() {
+        let first: u64 = t.people[i].family.to_u64()
+        assert first <= i && t.people[first].family == t.people[i].family && t.people[first].home == t.people[i].home
+        shared.push(t.people[i].family)
+    }
     shared
 }
 
@@ -51,9 +55,9 @@ fn fullest_home(t: Town) -> i32 {
     best
 }
 
-test "when homes go, each family moves together, next to nobody it could be taken for, into homes with room" {
+test "when homes go, each family moves together into homes with room" {
     let t: Town = Town.new(51, 3000)
-    let before: Vec<bool> = bonds(t)
+    let before: Vec<i32> = bonds(t)
     let tick: i32 = 0
     for _round in 0..60 {
         let _ = t.run(tick, tick + 97)
@@ -79,7 +83,7 @@ test "a new home fills from the fullest, more when it's larger, and nobody is th
     let t: Town = Town.new(52, 1500)
     let evening: i32 = 17 * HOUR
     let _ = t.run(0, evening)
-    let bonded: Vec<bool> = bonds(t)
+    let bonded: Vec<i32> = bonds(t)
     let full: i32 = fullest_home(t)
     let had: i32 = live_in(t, full)
     let were: Vec<Person> = t.people.clone()
@@ -196,7 +200,7 @@ test "when a workplace or a school goes, its people spread over others near thei
             assert t.buildings[t.people[i].work.to_u64()].kind == kind
             // Whoever was in is out on the street now, on the way home.
             assert t.people[i].place == t.people[i].home || t.people[i].place != old
-            if kind == KIND_SCHOOL && t.people[i - 1].home == t.people[i].home && is_child(t.people[i - 1]) { assert t.people[i - 1].work == t.people[i].work }
+            if kind == KIND_SCHOOL && t.people[i - 1].family == t.people[i].family && is_child(t.people[i - 1]) { assert t.people[i - 1].work == t.people[i].work }
         }
         assert theirs.len() > 20
         assert new.len() >= if kind == KIND_WORK { 5 } else { 2 }
@@ -261,7 +265,7 @@ test "hundreds of changes at random hours leave the town sound, and nobody stand
             // Mostly bridges, as they matter most.
             let street: u64 = random_between(mut rng, 0, t.streets.len().to_i32()).to_u64()
             if what < 7 { while t.streets[street].bridge == 0 { street = (street + 1) % t.streets.len() } }
-            set_open(mut t.streets, street, what % 3 == 0)
+            set_open(mut t.streets, mut t.people, street, what % 3 == 0)
             build_routes(t.nodes, t.streets, mut t.next, mut t.dist)
         } else if what < 40 {
             // Off somewhere along a street, to either side.

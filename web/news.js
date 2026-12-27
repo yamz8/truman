@@ -6,8 +6,8 @@ import { dayNumber, hoursLong, isDark, minutesLong, recall, trouble } from "./di
 import { clock, dayOf, hash, listed, tell, weekday } from "./words.js"
 
 const HOUR = 600, SIX = 6 * HOUR
-// How many papers are kept, a week of them, and how many small stories there are in one, at least and at most.
-const KEPT = 7, LEAST = 2, MOST = 4
+// Give a new face a turn for a week. Older papers still belong in the archive.
+const RECENT = 7, LEAST = 2, MOST = 4
 // How many people a story chooses from.
 const CHOICE = 1500
 // Whoever stays in bed for longer than this many ticks isn't about to get up, as in words.js.
@@ -30,19 +30,48 @@ export class News {
     const { city, words } = this
     let written = 0
     while (ticks > 0) {
-      const step = Math.min(ticks, HOUR - city.tick % HOUR)
+      // Families can move at 11:00. Record their new addresses before anyone walks on.
+      const moving = city.tick >= 7 * TICKS_PER_DAY && city.tick % TICKS_PER_DAY === 11 * HOUR
+      const step = moving ? 1 : Math.min(ticks, HOUR - city.tick % HOUR)
       city.run(step)
+      if (moving) words.moved()
       ticks -= step
       if (city.tick % HOUR) continue
       const now = underWater(city)
       if (now.length) this.wet = [...new Set([...this.wet, ...now])]
       if (city.tick < TICKS_PER_DAY || city.tick % TICKS_PER_DAY !== SIX) continue
-      this.papers = [...this.papers, new Edition(city, words, this).print()].slice(-KEPT)
+      this.papers = [...this.papers, new Edition(city, words, this).print()]
       this.wet = []
       written++
     }
     return written
   }
+  // Search what went to print, including the text under a headline and the names in it.
+  search(query) {
+    const term = normalized(query.trim()), matches = []
+    for (let n = this.papers.length - 1; n >= 0; n--) {
+      const paper = this.papers[n]
+      if (!term) matches.push({ paper, head: paper.lead.head })
+      else {
+        const story = indexOfPaper(paper).find(({ text }) => text.includes(term))
+        if (story) matches.push({ paper, head: story.head })
+      }
+    }
+    return matches
+  }
+}
+
+// Pages shared with undo never change. The index can disappear with the last copy of a page.
+const index = new WeakMap()
+const normalized = text => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase()
+function indexOfPaper(paper) {
+  if (index.has(paper)) return index.get(paper)
+  const { lead, small, name, by, tick, no, numbers, coming, quiz } = paper
+  const print = parts => parts.flat(Infinity).map(part => part?.name ?? part).join("")
+  const stories = [lead, ...small].map(({ head, first, more }) => ({ head, text: normalized([head, print(first), ...more.map(print)].join(" ")) }))
+  stories.push({ head: lead.head, text: normalized([name, weekday(tick), `No. ${no}`, print(by ?? []), ...numbers.flat(), ...coming.map(print), quiz?.ask, quiz?.answer].join(" ")) })
+  index.set(paper, stories)
+  return stories
 }
 
 const underWater = ({ streets, streetCount }) => { const wet = []; for (let n = 0; n < streetCount; n++) if (streets[n * S.size + S.wet]) wet.push(n); return wet }
@@ -73,16 +102,16 @@ class Edition {
   constructor(city, words, { papers: before, wet }) {
     const { tick, people: p, memories: m } = city, no = Math.floor(tick / TICKS_PER_DAY)
     Object.assign(this, { city, words, wet, tick, no, p, b: city.buildings, seed: words.seed, pulse: city.pulse() })
-    // The first paper is about everything there was until now.
-    this.from = no === 1 ? -1 : tick - TICKS_PER_DAY
+    // The town has lived ticks up to, but excluding, this press time. An edit at 06:00 belongs to the next issue.
+    this.from = no === 1 ? 0 : tick - TICKS_PER_DAY
     this.yesterday = weekday(tick - TICKS_PER_DAY)
     // Whoever was in one of the last papers has had their turn, unless there is nobody else.
-    this.seen = new Set(before.flatMap(paper => paper.who))
+    this.seen = new Set(before.slice(-RECENT).flatMap(paper => paper.who))
     this.lately = before.slice(-3).flatMap(({ lead, small }) => [lead, ...small].map(({ what }) => what))
     // Every memory of the day by what it is. There can be very many, so they are only places in the array until somebody reads them.
     this.found = Array.from({ length: Math.max(...Object.values(MEMORY)) + 1 }, () => [])
     const { found, from } = this
-    for (let k = 0; k < m.length; k += M.size) { const what = m[k + M.what]; if (what !== MEMORY.none && m[k + M.tick] > from) found[what].push(k) }
+    for (let k = 0; k < m.length; k += M.size) { const what = m[k + M.what]; if (what !== MEMORY.none && m[k + M.tick] >= from) found[what].push(k) }
     this.m = m
     this.#night()
   }
@@ -137,7 +166,7 @@ class Edition {
   // How person `i` was cut off, where they spent the night after it and when they came home again, as far as there is any of it.
   away = i => {
     const past = recall(this.city, i), cut = past.findLast(one => one.what === MEMORY.cutOff), stay = this.nights.get(i)
-    return { cut, stay: stay && cut && stay.tick < cut.tick ? undefined : stay, back: past.findLast(one => one.what === MEMORY.homeAgain && one.tick > this.from && (!cut || one.tick >= cut.tick)) }
+    return { cut, stay: stay && cut && stay.tick < cut.tick ? undefined : stay, back: past.findLast(one => one.what === MEMORY.homeAgain && one.tick >= this.from && (!cut || one.tick >= cut.tick)) }
   }
   // Whoever has most to tell of being cut off.
   tale = ({ i }) => { const { stay, back } = this.away(i); return (stay ? stay.other >= 0 ? 4 : 2 : 0) + (back ? 1 : 0) }
@@ -163,7 +192,7 @@ class Edition {
   changes() {
     const { city } = this, count = city.buildingCount - city.changes.filter(([sort]) => sort === "build").length
     let built = 0
-    const made = city.changes.map(([sort, ...at], n) => ({ sort, at, n: sort === "build" ? count + built++ : at[0], time: city.times[n] })).filter(({ time }) => time > this.from)
+    const made = city.changes.map(([sort, ...at], n) => ({ sort, at, n: sort === "build" ? count + built++ : at[0], time: city.times[n] })).filter(({ time }) => time >= this.from)
     const turns = made.filter(({ sort }) => sort === "close" || sort === "open"), streets = [...new Set(turns.map(({ n }) => n))].map(n => { const same = turns.filter(one => one.n === n); return { ...same[0], again: same.length > 1 && same.at(-1).sort !== same[0].sort } })
     // However many streets were closed that day, and however often, it's one story.
     this.#closed(streets.filter(({ sort }) => sort === "close"))
@@ -210,7 +239,7 @@ class Edition {
       const then = ({ i }) => recall(this.city, i, time).filter(now), one = best(hit, used, one => then(one).length), child = one && this.age(one.i) < 18
       const [was, to, next, none] = [MEMORY.turnedOut, MEMORY.moved, MEMORY.duty, MEMORY.idle].map(what => one && then(one).find(one => one.what === what))
       return {
-        head: moved.length ? pick(8, `Goodbye, ${name}`, `Boxes on ${this.words.street(this.b[n * B.size + B.street])}: ${people(moved.length)} move house`, `${name} is gone, and its people have a new home`) : pick(9, `Goodbye, ${name}`, `An empty lot where ${name} stood`, `${name} is no more`),
+        head: moved.length ? pick(8, `Goodbye, ${name}`, `Boxes on ${this.words.street(this.words.plots[n].street)}: ${people(moved.length)} move house`, `${name} is gone, and its people have a new home`) : pick(9, `Goodbye, ${name}`, `An empty lot where ${name} stood`, `${name} is no more`),
         first: [`${name} was cleared away ${on(time)}.${moved.length ? ` ${cap(people(moved.length))} had to move.` : inside.length ? ` ${cap(people(inside.length))} ${inside.length === 1 ? "was" : "were"} inside and had to leave.` : ""}`],
         more: [one && tell`${this.who(one.i)}, ${this.age(one.i)}, ${was ? "was there at that moment" : home ? "lived there" : school && child ? "learned there" : "worked there"}.${to ? tell` Their new home is ${this.where(to.place)}.` : ""}${next ? tell` They ${child ? "go to" : "work at"} ${this.where(next.place)} now.` : ""}${none ? child ? " There is no other school for them." : " There is no other work for them yet." : ""}`,
           duty.length > 1 && [`${cap(people(duty.length))} ${school ? "went on to another school" : "found work somewhere else"}.`], idle.length > 1 && [`${cap(many(idle.length, "person has", "people have"))} no ${school ? "school" : "work"} now.`]],
@@ -258,14 +287,14 @@ class Edition {
     const { city, words, wet, story, all, best, size, pick, given } = this, e = city.events
     for (let k = 0; k < e.length; k += E.size) {
       const kind = e[k + E.kind], place = e[k + E.place], starts = e[k + E.starts], ends = e[k + E.ends], state = e[k + E.state], guests = e[k + E.guests], during = one => one.tick >= starts && one.tick <= ends
-      if (kind === EVENT.none || state === STATE.toCome || ends <= this.from) continue
+      if (kind === EVENT.none || state === STATE.toCome || ends < this.from) continue
       if (ends <= starts) { if (e[k + E.told] <= ends) this.#calledOff(kind, place, starts, ends); continue }
       // One that the player called for is told of from that very tick on.
       const now = state === STATE.now, called = city.changes.some(([sort, what, where], n) => sort === "event" && what === kind && where === place && city.times[n] === e[k + E.told]), call = called ? 150 : 0
       if (kind === EVENT.flood) {
         // Of whoever had more than one street in the way nobody can say which, but with more than one under water it was those.
         const hit = all(MEMORY.cutOff, one => during(one) && (one.other >= 0 ? trouble(city, one.other, one.tick) === "under water" : wet.length > 1))
-        const under = [...new Set([...wet, ...hit.map(({ other }) => other).filter(n => n >= 0)])].map(words.street, words), still = now && underWater(city).length > 0, before = starts <= this.from
+        const under = [...new Set([...wet, ...hit.map(({ other }) => other).filter(n => n >= 0)])].map(words.street, words), still = now && underWater(city).length > 0, before = starts < this.from
         story("flood", 500 + call + size(hit.length), used => {
           const one = best(hit, used, this.tale), stay = one && this.away(one.i).stay
           return {
@@ -304,6 +333,14 @@ class Edition {
   // What happened to people by themselves.
   lives() {
     const { story, all, best, size, pick, given, who, where, near, known, about } = this, { found } = this
+    if (found[MEMORY.retired].length) story("retired", 110, used => {
+      const one = best(all(MEMORY.retired), used)
+      return one && { head: `${given(one.i)} retires`, first: tell`${who(one.i)} turned 66 on ${weekday(one.tick)} and retired from ${where(one.place)}.`, faces: [one.i], scene: "building" }
+    })
+    if (found[MEMORY.birthday].length) story("birthday", 70, used => {
+      const one = best(all(MEMORY.birthday), used, ({ other }) => other === 18 || other % 10 === 0 ? 1 : 0)
+      return one && { head: `A birthday for ${given(one.i)}`, first: tell`${who(one.i)} turned ${one.other} on ${weekday(one.tick)}.`, faces: [one.i], scene: "home" }
+    })
     if (this.nights.size) story("night", 350 + size(this.nights.size), used => {
       const list = [...this.nights.values()], hosts = new Map()
       for (const { i, tick, place, other } of list) if (other >= 0) {
@@ -424,6 +461,8 @@ class Edition {
       told.splice(Math.min(told.length, MOST), told.length, also)
     }
     const [lead, ...small] = told
+    // A reader can return many birthdays later. The picture must still show the same people at the same age.
+    lead.ages = lead.faces.map(this.age)
     return { tick, no, name: paperName(words), by: this.#reporter(used), lead, small, numbers: this.#numbers(), coming: this.#coming(), quiz: this.#quiz(), who: [...used] }
   }
   // How the day was for everybody, under a big story that has no more to it.

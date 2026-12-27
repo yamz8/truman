@@ -1,6 +1,6 @@
 // What everybody and everything is called, and how to say what they're up to. The same city code
 // always gives the same names: they come from the seed and a number, never from chance.
-import { B, DO, E, EVENT, KIND, MAP, P, S, STATE, TICKS_PER_DAY, seedOf } from "./city.js"
+import { B, DO, E, EVENT, KIND, M, MAP, MEMORIES, MEMORY, P, S, STATE, TICKS_PER_DAY, seedOf } from "./city.js"
 import { Ways, isStopped, isWay } from "./ways.js"
 
 const list = text => text.trim().split(/\s*,\s*/)
@@ -83,7 +83,7 @@ export const listed = (all, most = all.length) => {
 }
 
 export class Words {
-  #households
+  #surnames
   // Where everybody lives, and the home they left last, or -1.
   #homes
   #left
@@ -124,14 +124,19 @@ export class Words {
   }
   // The people in `ids` had to leave building `n`, or turn round on the way there, as it was cleared away.
   turnOut(ids, n) { for (const i of ids) this.turned.set(i, { n, until: this.city.people[i * P.size + P.until] }) }
-  // Names whatever is new since the last change, and notes who has moved.
-  grow() {
-    const { city, streets, bridges, buildings, ways } = this, b = city.buildings, s = city.streets, p = city.people
+  // Households can also move of their own accord in the morning.
+  moved() {
+    const { city } = this, p = city.people
     for (let i = 0, k = 0; i < city.count; i++, k += P.size) if (p[k + P.home] !== this.#homes[i]) {
       // Who moves twice before going to see the new home still sits in the first.
       if (p[k + P.walking] || p[k + P.place] !== this.#left[i]) this.#left[i] = this.#homes[i]
       this.#homes[i] = p[k + P.home]
     }
+  }
+  // Names whatever is new since the last change, and notes who has moved.
+  grow() {
+    const { city, streets, bridges, buildings, ways } = this, b = city.buildings, s = city.streets
+    this.moved()
     ways.grow()
     while (streets.length < ways.long.length) streets.push(this.#name("streets", 1, streets.length, n => STREET[n % STREET.length] + (n % 7 < 4 ? " Street" : [" Road", " Lane", " Row"][n % 7 - 4])))
     for (let i = 0; i < city.streetCount; i++) if (s[i * S.size + S.bridge]) bridges[i] ??= this.#name("bridges", 7, i, n => `${BRIDGE[n % BRIDGE.length]} Bridge`)
@@ -143,7 +148,7 @@ export class Words {
       // Whatever goes up where one of its kind was cleared away brings back its name and its looks.
       const before = this.plots.findLastIndex((p, j) => p.kind === kind && b[j * B.size + B.kind] === KIND.gone && p.x + p.w / 2 >= x && p.x + p.w / 2 <= x + w && p.y + p.h / 2 >= y && p.y + p.h / 2 <= y + h)
       this.like.push(before < 0 ? i : this.like[before])
-      this.plots.push({ x, y, w, h, kind })
+      this.plots.push({ x, y, w, h, kind, street: b[k + B.street] })
       this.addresses.push(this.#address(i))
       buildings.push(!name[kind] ? this.addresses[i] : before < 0 ? this.#name("buildings", 2, i, name[kind]) : buildings[before])
     }
@@ -157,25 +162,30 @@ export class Words {
     taken.add(one)
     return one
   }
-  // A household stands together in the array of people. Who belongs to which is noted before anybody
-  // moves, since two that move into one house could no longer be told apart.
+  // Children often share a name with their family. Growing up mustn't change that name.
   #families() {
     const { people: p, count } = this.city
-    this.#households = new Int32Array(count)
-    for (let i = 1; i < count; i++) this.#households[i] = p[i * P.size + P.home] === p[(i - 1) * P.size + P.home] ? this.#households[i - 1] : i
+    this.#surnames = new Uint16Array(count)
+    for (let first = 0; first < count;) {
+      let end = first, children = false
+      do {
+        children ||= p[end * P.size + P.age] < 18
+        end++
+      } while (end < count && p[end * P.size + P.family] === first)
+      for (let i = first; i < end; i++) {
+        const shares = (end - first === 2 || children) && (p[i * P.size + P.age] < 18 || hash(this.seed, 6, i) % 4 > 0)
+        this.#surnames[i] = hash(this.seed, 4, shares ? first : i) % FAMILY.length
+      }
+      first = end
+    }
   }
   // Everybody in the household of person `i`, wherever they live now.
   #family(i) {
-    const of = this.#households, ours = []
-    for (let j = of[i]; j < of.length && of[j] === of[i]; j++) ours.push(j)
+    const { people: p, count } = this.city, first = p[i * P.size + P.family], ours = []
+    for (let j = first; j < count && p[j * P.size + P.family] === first; j++) ours.push(j)
     return ours
   }
-  // Children have the name of the first grown-up at home, and so do most couples. Flatmates each have their own.
-  person(i) {
-    const p = this.city.people, ours = this.#family(i), child = j => p[j * P.size + P.age] < 18
-    const family = ours.length === 2 || ours.some(child), shares = family && (child(i) || hash(this.seed, 6, i) % 4 > 0)
-    return `${this.given(i)} ${FAMILY[hash(this.seed, 4, shares ? ours[0] : i) % FAMILY.length]}`
-  }
+  person(i) { return `${this.given(i)} ${FAMILY[this.#surnames[i]]}` }
   age(i) { return this.city.people[i * P.size + P.age] }
   // What friends call them.
   given(i) { return GIVEN[hash(this.seed, 3, i) % GIVEN.length] }
@@ -219,12 +229,17 @@ export class Words {
   // Whether person `i` has no way home from where they are.
   cutOff(i) { return !isWay(this.city, i, this.city.people[i * P.size + P.home]) }
   // The event in building `n` that is on, or that starts before `soon` more ticks have passed.
-  eventAt(n, soon = 0) {
+  eventAt(n, soon = 0, kind = null) {
     const { events: e, tick } = this.city
-    for (let k = 0; k < e.length; k += E.size)
-      if (e[k + E.kind] !== EVENT.none && e[k + E.place] === n && e[k + E.told] <= tick && (e[k + E.state] === STATE.now || e[k + E.state] === STATE.toCome && e[k + E.starts] - tick < soon))
-        return { kind: e[k + E.kind], starts: e[k + E.starts], ends: e[k + E.ends], on: e[k + E.state] === STATE.now, guests: e[k + E.guests] }
-    return null
+    let found = null
+    for (let k = 0; k < e.length; k += E.size) {
+      if (e[k + E.kind] === EVENT.none || kind !== null && e[k + E.kind] !== kind || e[k + E.place] !== n || e[k + E.told] > tick) continue
+      const on = e[k + E.state] === STATE.now, starts = e[k + E.starts]
+      if (on || e[k + E.state] === STATE.toCome && starts - tick < soon && (!found || starts < found.starts))
+        found = { kind: e[k + E.kind], starts, ends: e[k + E.ends], on, guests: e[k + E.guests] }
+      if (on) break
+    }
+    return found
   }
   // What is wrong with street `s` now, or nothing. The river and the player can both be the reason, and the river goes first: it's the one that will pass.
   trouble(s) {
@@ -263,18 +278,28 @@ export class Words {
     for (let j = 0, k = 0; j < count; j++, k += P.size) if (p[k + P.place] === home && p[k + P.doing] === DO.visit && !p[k + P.walking] && p[k + P.friend] === i && p[k + P.home] !== home) return j
     return -1
   }
+  // A missed visit leaves the visitor at the door for five minutes.
+  #missed(i, place, until) {
+    const m = this.city.memories
+    for (let k = i * MEMORIES * M.size; k < (i + 1) * MEMORIES * M.size; k += M.size)
+      if (m[k + M.what] === MEMORY.missed && m[k + M.place] === place && m[k + M.tick] + 50 === until) return true
+    return false
+  }
   // What person `i` is doing, why, and which of their needs it is for.
   doing(i) {
     const { people: p, buildings: b, tick } = this.city, k = i * P.size, place = p[k + P.place], out = p[k + P.walking] === 1, food = p[k + P.food]
     const home = place === p[k + P.home], work = place === p[k + P.work], kind = b[place * B.size + B.kind], hour = tick % TICKS_PER_DAY / 600
     const friend = p[k + P.friend], name = friend >= 0 ? this.person(friend) : "a friend", theirs = !home && friend >= 0 && place === p[friend * P.size + P.home]
     // Nobody shops in a park but at the market there.
-    const event = this.eventAt(place, out ? SOON : 0), fair = event?.kind === EVENT.festival ? "the festival in " : event?.kind === EVENT.market || kind === KIND.park && p[k + P.doing] === DO.shop ? "the market in " : ""
+    const shopping = p[k + P.doing] === DO.shop, event = kind === KIND.park ? this.eventAt(place, out ? SOON : 0, shopping ? EVENT.market : EVENT.festival) : null
+    const fair = kind === KIND.park && shopping ? "the market in " : event && p[k + P.doing] === DO.play ? "the festival in " : ""
     const there = theirs ? `${name}’s` : fair + this.buildings[place], moved = !home && place === this.#left[i], cut = !home && this.cutOff(i)
     const meal = hour >= 6 && hour < 10 ? "breakfast" : hour >= 11.5 && hour < 15 ? "lunch" : hour >= 17 && hour < 21 ? "dinner" : "", dish = meal || "a bite"
     const stopped = isStopped(this.city, i), way = cut || stopped ? this.#blocked() : "", CUT = `The way home is ${way}.`, MOVED = "They have just moved, and will leave soon."
     const lost = this.turned.get(i), GONE = lost?.until === p[k + P.until] ? `${this.buildings[lost.n]} was cleared away.` : ""
     if (stopped) return { now: "Stuck at a crossing", why: home ? CUT : `The way to ${there} is ${way}.`, needs: [] }
+    if (out && p[k + P.riding] === p[k + P.street] + 1)
+      return { now: home ? "On the shuttle home" : `On the shuttle to ${there}`, why: `Riding along ${this.street(p[k + P.street])}.`, needs: [] }
     switch (p[k + P.doing]) {
       case DO.work: return { now: out ? "Walking to work" : "At work", why: p[k + P.ends] < p[k + P.starts] ? "It’s the night shift." : "It’s a working day.", needs: [] }
       case DO.learn: return { now: out ? "Walking to school" : "In class", why: "It’s a school day.", needs: [] }
@@ -310,6 +335,7 @@ export class Words {
     // Resting. Who can't go home stays with a friend, at work or wherever is open: see people_cut_off.blood.
     if (!home) {
       if (out) return { now: `Going to stay at ${there}`, why: GONE || (cut ? CUT : "The way home was cut."), needs: [] }
+      if (this.#missed(i, place, p[k + P.until])) return { now: `Waiting at ${there}`, why: "Nobody answered the door.", needs: [] }
       const asleep = this.asleep(i)
       return { now: `${asleep ? "Asleep" : cut ? "Waiting" : "Still"} at ${there}`, why: cut ? CUT : !moved ? "The way home is open again." : asleep ? "They have just moved." : MOVED, needs: ["energy"] }
     }

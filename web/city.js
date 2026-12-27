@@ -9,13 +9,13 @@ export const DO = { rest: 0, work: 1, learn: 2, shop: 3, eat: 4, play: 5, visit:
 const fields = (...names) => Object.freeze({ ...Object.fromEntries(names.map((n, i) => [n, i])), size: names.length })
 export const N = fields("x", "y", "north", "east", "south", "west")
 export const S = fields("a", "b", "length", "open", "bridge", "load", "wet")
-export const B = fields("x", "y", "w", "h", "kind", "height", "street", "along", "doorX", "doorY", "inside", "built")
+export const B = fields("x", "y", "w", "h", "kind", "height", "street", "along", "doorX", "doorY", "inside", "built", "takings")
 export const P = fields("x", "y", "walking", "street", "along", "ahead", "place", "doing", "until", "home", "work", "shop", "cafe", "park",
-  "friend", "age", "speed", "starts", "ends", "food", "energy", "joy", "supplies", "rng")
+  "friend", "age", "speed", "starts", "ends", "food", "energy", "joy", "supplies", "rng", "family", "balance", "riding", "oldFriend")
 // What a person remembers, `MEMORIES` slots each, and what happens in the town. types.blood says what the numbers mean.
 export const MEMORIES = 16
 export const M = fields("tick", "what", "place", "other")
-export const MEMORY = { none: 0, moved: 1, duty: 2, idle: 3, turnedOut: 4, cutOff: 5, stayed: 6, hosted: 7, homeAgain: 8, visit: 9, missed: 10, late: 11, tried: 12, hungry: 13, festival: 14, market: 15, friend: 16 }
+export const MEMORY = { none: 0, moved: 1, duty: 2, idle: 3, turnedOut: 4, cutOff: 5, stayed: 6, hosted: 7, homeAgain: 8, visit: 9, missed: 10, late: 11, tried: 12, hungry: 13, festival: 14, market: 15, friend: 16, retired: 17, birthday: 18 }
 export const E = fields("kind", "place", "told", "starts", "ends", "state", "guests", "level")
 export const EVENT = { none: 0, festival: 1, market: 2, flood: 3 }
 export const STATE = { toCome: 0, now: 1, over: 2 }
@@ -24,7 +24,7 @@ const O = fields("reason", "number", "moved", "duties", "regulars")
 const U = fields("cutOff", "waiting", "jobless", "hungry", "commute", "joy")
 // Why a change can't be made, by the number the city gives for it. Nothing is wrong when it is 0.
 export const REASON = { possible: 0, offMap: 1, onWater: 2, taken: 3, noRoom: 4, tooMany: 5, lastHome: 6, notARoad: 7, noPark: 8, notNow: 9 }
-const MAX = { nodes: 400, streets: 800, buildings: 2500, events: 32 }
+export const MAX = { nodes: 400, streets: 800, buildings: 2500, events: 32 }
 
 // A city code is any text; its hash (FNV-1a) is the seed.
 export function seedOf(code) {
@@ -81,7 +81,10 @@ export class City {
   }
   #reserve(bytes) {
     const at = this.e.blood_alloc(bytes, 16) >>> 0
-    if (!at) throw new Error("Not enough memory for this many people.")
+    if (!at) {
+      this.free()
+      throw new Error("Not enough memory for this many people.")
+    }
     new Uint8Array(this.e.memory.buffer, at, bytes).fill(0)
     this.#held.push([at, bytes])
     return at
@@ -133,11 +136,11 @@ export class City {
   clear(building) {
     const { at } = this
     this.e.tc_clear(at.tiles, MAP.w * MAP.h, at.nodes, this.nodeCount, at.streets, this.streetCount, at.buildings, this.buildingCount, at.people, this.count,
-      at.memories, this.count * MEMORIES, at.dist, this.pairs, building, this.tick, at.answer, 1)
+      at.memories, this.count * MEMORIES, at.events, MAX.events, at.dist, this.pairs, building, this.tick, at.answer, 1)
     return this.#done("clear", building)
   }
   setOpen(street, open) {
-    this.e.tc_set_open(this.at.streets, this.streetCount, street, open ? 1 : 0)
+    this.e.tc_set_open(this.at.streets, this.streetCount, this.at.people, this.count, street, open ? 1 : 0)
     this.findRoutes()
     this.#note([open ? "open" : "close", street])
   }
@@ -154,6 +157,16 @@ export class City {
     this.findRoutes()
     return outcome
   }
+  busPosition(street, reverse, tick) {
+    return this.e.tc_bus_position(this.at.streets, this.streetCount, street, Number(reverse), tick)
+  }
+  pace(street, person) {
+    return this.e.tc_pace(this.at.streets, this.streetCount, street, this.at.people, this.count, person)
+  }
+  canCallEvent(kind, place = -1) {
+    return this.e.tc_can_call_event(this.at.events, MAX.events, this.at.buildings, this.buildingCount, kind, place, this.tick)
+  }
+  eventStart(kind) { return this.e.tc_event_start(kind, this.tick) }
   // Calls for an event of `kind`, in the park `place` when it needs one. Gives back why it can't be, or `REASON.possible`.
   callEvent(kind, place = -1) {
     const reason = this.e.tc_call_event(this.at.events, MAX.events, this.at.buildings, this.buildingCount, kind, place, this.tick)

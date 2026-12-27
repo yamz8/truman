@@ -11,7 +11,13 @@ priv struct Road {
 }
 
 /// Closes or opens street `which`. The routes have to be built again after it.
-pub fn set_open(mut streets: [Street], which: u64, open: bool) { streets[which].open = if open { 1 } else { 0 } }
+pub fn set_open(mut streets: [Street], mut people: [Person], which: u64, open: bool) {
+    streets[which].open = if open { 1 } else { 0 }
+    // The service ends with the closure, even if the clock is paused.
+    if !open && streets[which].load > 0 {
+        for p in mut people { if p.riding == which.to_i32() + 1 { p.riding = 0 } }
+    }
+}
 
 priv fn road_between(x0: i32, y0: i32, x1: i32, y1: i32) -> Road {
     let level: bool = y0 == y1
@@ -134,6 +140,7 @@ priv fn split(mut nodes: [Node], mut streets: [Street], mut buildings: [Building
     let moved: i32 = 0
     for p in mut people {
         if p.walking == 0 || p.street != which { continue }
+        p.riding = 0
         let beyond: bool = p.along > cut
         if beyond {
             p.street = second

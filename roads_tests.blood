@@ -178,6 +178,11 @@ fn harm(was: Town, t: Town) -> str {
         let to: i32 = t.buildings[if p.walking == 1 { p.place } else { p.home }.to_u64()].street
         let open: bool = t.streets[street.to_u64()].open == 1 && t.streets[to.to_u64()].open == 1
         if open && way_left(t, p) > way_left(was, old) { return "somebody has farther to go" }
+        // A split replaces both shuttle runs. Their passengers get off exactly where they were.
+        if old.riding != 0 && was.streets[old.street.to_u64()].length != t.streets[old.street.to_u64()].length {
+            if p.riding != 0 { return "somebody is riding a discontinued shuttle" }
+            p.riding = old.riding
+        }
         p.street = old.street
         p.along = old.along
         p.ahead = old.ahead
@@ -235,7 +240,7 @@ test "any road that can be built leaves everyone where they are, every way as sh
         for _try in 0..50 {
             if closing && chance(mut rng, 20) {
                 let which: i32 = random_between(mut rng, 0, t.streets.len().to_i32())
-                set_open(mut t.streets, which.to_u64(), chance(mut rng, 25))
+                set_open(mut t.streets, mut t.people, which.to_u64(), chance(mut rng, 25))
                 find_ways(mut t)
             }
             let _ = t.run(tick, tick + 20)
@@ -425,7 +430,7 @@ test "both halves of a closed street stay closed, and nobody on it is trapped" {
     t.people[4].ahead = -1
     t.people[1].ahead = t.streets[old.to_u64()].a
     t.streets[old.to_u64()].load += 1
-    set_open(mut t.streets, old.to_u64(), false)
+    set_open(mut t.streets, mut t.people, old.to_u64(), false)
     find_ways(mut t)
     let was: Town = t.clone()
     // This road leads nowhere, so from its crossing there is no way on.

@@ -1,0 +1,113 @@
+/// A year takes eight weeks here. Birthdays belong to people, and decisions to move to whole families.
+namespace truman
+
+priv const YEAR_DAYS: i32 = 56
+priv const BIRTHDAYS: u32 = 0x9000_0000
+priv const HOUSE_HUNTING: u32 = 0xa000_0000
+
+/// Birthday dates never depend on how many other people there are, or on anyone's daily choices.
+priv fn born_on(seed: u32, i: u64) -> i32 { (seed_stream(seed, BIRTHDAYS + i.to_u32()) % YEAR_DAYS.to_u32()).to_i32() }
+
+/// Everybody keeps their place in town. There are no deaths, so birthdays stop at 110.
+priv fn birthdays(mut people: [Person], mut memories: [Memory], nodes: [Node], streets: [Street], buildings: [Building], dist: [u16], seed: u32, tick: i32) {
+    let day: i32 = tick / TICKS_PER_DAY % YEAR_DAYS
+    let jobs: Vec<i32> = all_of(buildings, KIND_WORK)
+    for i in 0..people.len() {
+        if born_on(seed, i) != day || people[i].age >= 110 { continue }
+        people[i].age += 1
+        let age: i32 = people[i].age
+        remember(mut memories, i, Memory { tick, what: MEM_BIRTHDAY, other: age })
+        if age == 12 {
+            people[i].ends = 16 * HOUR
+            people[i].speed += 6
+        }
+        if age == 71 { people[i].speed = std.num.max(24, people[i].speed - 10) }
+        if age < 18 || age > 66 { continue }
+        let old: i32 = people[i].work
+        if age == 66 {
+            if old >= 0 { remember(mut memories, i, Memory { tick, what: MEM_RETIRED, place: old }) }
+            people[i].work = -1
+            people[i].starts = 0
+            people[i].ends = 0
+            // A last night shift can still be in progress.
+            if people[i].doing == DO_WORK {
+                people[i].doing = DO_REST
+                people[i].until = tick
+                if people[i].walking == 1 {
+                    let back: i32 = base_of(people, i, streets, buildings, dist, nodes.len())
+                    turn_to(mut people[i], back, nodes, streets, buildings, dist)
+                }
+            }
+            continue
+        }
+        if age == 18 {
+            // A school timetable must never become the hours of a first job.
+            people[i].starts = 0
+            people[i].ends = 0
+        } else if people[i].walking == 1 || people[i].place != people[i].home { continue }
+        let home: Building = buildings[people[i].home.to_u64()]
+        let rng: u32 = people[i].rng
+        let offer: i32 = some_job(mut rng, buildings, jobs, home)
+        people[i].rng = rng
+        if offer < 0 || !is_way(home, buildings[offer.to_u64()], streets, dist, nodes.len()) {
+            if age == 18 { people[i].work = -1 }
+            continue
+        }
+        if old >= 0 && age != 18 {
+            // An adult takes a different job only if the walk is appreciably shorter.
+            let far: i32 = tiles_between(home, buildings[old.to_u64()], streets, dist, nodes.len())
+            let near: i32 = tiles_between(home, buildings[offer.to_u64()], streets, dist, nodes.len())
+            if near + WORTH_A_NEW_JOB > far { continue }
+        }
+        take_job(mut people, mut memories, i, offer, tick)
+    }
+}
+
+/// A few families each day look for a less crowded home that cuts their combined commute.
+/// A temporary separation or a road closure is no reason to leave town.
+priv fn moving_day(mut people: [Person], mut memories: [Memory], nodes: [Node], streets: [Street], buildings: [Building], dist: [u16], seed: u32, tick: i32) {
+    let homes: Roster = roster_of(people, buildings, KIND_HOME)
+    let day: u32 = (tick / TICKS_PER_DAY).to_u32()
+    let n: u64 = nodes.len()
+    let outcome: Outcome = Outcome {}
+    for first in 0..people.len() {
+        if people[first].family != first.to_i32() { continue }
+        let rng: u32 = seed_stream(seed_stream(seed, HOUSE_HUNTING + first.to_u32()), day)
+        if random_between(mut rng, 0, YEAR_DAYS) != 0 { continue }
+        let (_, end) = household(people, first)
+        let old: i32 = people[first].home
+        let home: Building = buildings[old.to_u64()]
+        let best: i32 = -1
+        let saved: i32 = WORTH_A_NEW_JOB
+        for _try in 0..4 {
+            let to: i32 = homes.places[random_between(mut rng, 0, homes.places.len().to_i32()).to_u64()]
+            let door: Building = buildings[to.to_u64()]
+            let more: i32 = homes.heads[to.to_u64()] + (end - first).to_i32()
+            if more * room_in(home) > homes.heads[old.to_u64()] * room_in(door) || !is_way(home, door, streets, dist, n) { continue }
+            let gain: i32 = 0
+            for i in first..end {
+                let p: view Person = people[i]
+                if !is_way(spot_of(p, buildings), door, streets, dist, n) {
+                    gain = 0
+                    break
+                }
+                if p.work < 0 { continue }
+                let work: Building = buildings[p.work.to_u64()]
+                let before: i32 = way_length(home, work, streets, dist, n)
+                let after: i32 = way_length(door, work, streets, dist, n)
+                if before >= UNREACHABLE || after >= UNREACHABLE {
+                    gain = 0
+                    break
+                }
+                gain += (before - after) / UNIT
+            }
+            if gain > saved {
+                best = to
+                saved = gain
+            }
+        }
+        if best < 0 { continue }
+        move_house(mut people, mut memories, first, end, best, mut homes, streets, buildings, dist, n, tick, mut outcome)
+        for i in first..end { if people[i].walking == 1 && people[i].place == old { turn_to(mut people[i], best, nodes, streets, buildings, dist) } }
+    }
+}

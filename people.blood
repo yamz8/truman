@@ -7,6 +7,8 @@ pub const TICKS_PER_CHANGE: i32 = 60
 /// The town through one tick: first what happens in it, then everybody. Returns how many are out walking.
 pub fn pass(mut people: [Person], mut memories: [Memory], mut events: [Event], tiles: [u8], nodes: [Node], mut streets: [Street], mut buildings: [Building], mut next: [u8], mut dist: [u16], seed: u32, tick: i32) -> u32 {
     if pass_events(mut events, tiles, nodes, mut streets, buildings, seed, tick) { build_routes(nodes, streets, mut next, mut dist) }
+    if tick > 0 && tick % TICKS_PER_DAY == 0 { birthdays(mut people, mut memories, nodes, streets, buildings, dist, seed, tick) }
+    if tick >= 7 * TICKS_PER_DAY && tick % TICKS_PER_DAY == 11 * HOUR { moving_day(mut people, mut memories, nodes, streets, buildings, dist, seed, tick) }
     open_events(mut people, mut memories, mut events, tick)
     step(mut people, mut memories, mut events, nodes, mut streets, mut buildings, next, dist, tick)
 }
@@ -15,6 +17,7 @@ pub fn pass(mut people: [Person], mut memories: [Memory], mut events: [Event], t
 priv fn step(mut people: [Person], mut memories: [Memory], mut events: [Event], nodes: [Node], mut streets: [Street], mut buildings: [Building], next: [u8], dist: [u16], tick: i32) -> u32 {
     let due: u64 = (tick % TICKS_PER_CHANGE).to_u64()
     while due < people.len() {
+        trade(mut people[due], mut buildings, events, tick)
         change_needs(mut people, events, due, tick)
         due += TICKS_PER_CHANGE.to_u64()
     }
@@ -24,7 +27,7 @@ priv fn step(mut people: [Person], mut memories: [Memory], mut events: [Event], 
             walking += 1
             let x: i32 = people[i].x
             let y: i32 = people[i].y
-            let pace: i32 = crowded_pace(people[i].speed, streets[people[i].street.to_u64()])
+            let pace: i32 = travel_pace(mut people[i], streets[people[i].street.to_u64()], tick)
             if walk(mut people[i], pace, nodes, mut streets, mut buildings, next, dist) {
                 arrive(mut people, mut memories, mut events, i, streets, buildings, dist, nodes.len(), tick)
             } else if people[i].x == x && people[i].y == y {
@@ -42,7 +45,9 @@ priv fn step(mut people: [Person], mut memories: [Memory], mut events: [Event], 
 pub fn checksum(people: [Person]) -> u32 {
     let h: u32 = 0x811c9dc5
     for p in people {
-        for v in [p.x, p.y, p.place, p.doing, p.until, p.food, p.energy, p.joy, p.supplies] {
+        for v in [p.x, p.y, p.walking, p.street, p.along, p.ahead + 1, p.place, p.doing, p.until, p.home, p.work + 1, p.shop + 1,
+            p.cafe + 1, p.park + 1, p.friend + 1, p.age, p.speed, p.starts, p.ends, p.food, p.energy, p.joy, p.supplies,
+            p.family, p.balance, p.riding, p.old_friend + 1] {
             h = (h ^ v.to_u32()) * 0x01000193
         }
         h = (h ^ p.rng) * 0x01000193

@@ -54,7 +54,7 @@ export class Panel {
     root.addEventListener("keydown", e => {
       if (e.target.matches("[role=tab]") && ["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) {
         e.preventDefault()
-        this.#turn(this.tab === "now" ? "diary" : "now")
+        this.#turn(e.key === "Home" ? "now" : e.key === "End" || this.tab === "now" ? "diary" : "now")
         this.nodes.tabs[this.tab].focus({ preventScroll: true })
       }
     })
@@ -147,7 +147,12 @@ export class Panel {
     n.entries = entries.map(keyOf)
     // The focus and what is being read stay where they are when something new comes in above.
     const links = () => [...n.diary.querySelectorAll(".name")], held = links().indexOf(document.activeElement), fromEnd = links().length - held, { scrollHeight, scrollTop } = this.root
-    const days = Map.groupBy(entries, ({ tick }) => dayNumber(tick))
+    const days = new Map()
+    for (const entry of entries) {
+      const day = dayNumber(entry.tick)
+      if (!days.has(day)) days.set(day, [])
+      days.get(day).push(entry)
+    }
     n.diary.replaceChildren(...entries.length ? [...days.values()].map(list => el("section", {}, el("h3", {}, dayName(list[0].tick, today)), el("ol", {}, ...list.map(entry =>
       el("li", { className: first || old.has(keyOf(entry)) ? "" : "new" }, el("time", {}, clock(entry.tick)), el("p", {}, ...prose(entry.text, city)))))))
       : [el("p", { className: "blank" }, `Nothing yet. Whatever happens to ${words.given(i)} from now on, you can read here.`)],
@@ -158,7 +163,7 @@ export class Panel {
   // Where they live and work, and with whom. A change to the town can change all of it.
   #tie() {
     const { words, number: i, nodes: n } = this, p = this.city.people, k = i * P.size, home = p[k + P.home], work = p[k + P.work], friend = p[k + P.friend], others = words.household(i)
-    const known = [home, work, friend, words.hours(i), ...others].join()
+    const oldFriend = p[k + P.oldFriend], known = [home, work, friend, oldFriend, p[k + P.age], words.hours(i), ...others].join()
     if (n.known === known) return
     n.known = known
     // The focus goes along to whoever or whatever takes its place.
@@ -167,6 +172,7 @@ export class Panel {
     if (work >= 0) tie(p[k + P.age] < 18 ? "School" : "Work", this.#link("building", work, words.building(work)))
     if (words.hours(i)) tie("Hours", words.hours(i))
     if (friend >= 0 && friend !== i) tie("Friend", this.#link("person", friend, words.person(friend)))
+    if (oldFriend >= 0 && oldFriend !== friend && oldFriend !== i) tie("Old friend", this.#link("person", oldFriend, words.person(oldFriend)))
     if (others.length) tie("Lives with", ...others.map(j => this.#link("person", j, words.person(j))))
     n.ties.replaceChildren(...rows)
     const buttons = n.ties.querySelectorAll("button")
@@ -196,7 +202,7 @@ export class Panel {
     const { city, words, number: i } = this, p = city.people, k = i * P.size, until = p[k + P.until]
     if (p[k + P.walking]) {
       const way = wayAhead(city, i)
-      if (way) return `There by about ${clock(city.tick + way.length / p[k + P.speed])}.`
+      if (way) return `Around ${clock(city.tick + way.ticks)} ${p[k + P.riding] === p[k + P.street] + 1 ? "at today’s pace" : "on foot"}.`
       return isStopped(city, i) ? `Turns round at about ${clock(until)}.` : "There is no way through, so they stop at the next crossing."
     }
     if (until <= city.tick || until - city.tick > TICKS_PER_DAY) return ""
@@ -244,7 +250,7 @@ export class Panel {
         to.links.set(i, item)
         to.list.append(item)
       }
-      const k = i * P.size, state = p[k + P.walking] ? "out walking" : to === this.nodes.inside ? `${p[k + P.age]}` : p[k + P.place] === this.number ? "in" : "elsewhere"
+      const k = i * P.size, state = p[k + P.walking] ? p[k + P.riding] === p[k + P.street] + 1 ? "on a shuttle" : "out walking" : to === this.nodes.inside ? `${p[k + P.age]}` : p[k + P.place] === this.number ? "in" : "elsewhere"
       say(to.links.get(i).querySelector("small"), state)
     }
     say(to.rest, count > ids.length ? `and ${(count - ids.length).toLocaleString("en")} more` : "")

@@ -69,10 +69,12 @@ export function wayAhead(city, i) {
   const g = people[k + P.place] * B.size, goal = buildings[g + B.street], along = buildings[g + B.along]
   const end = s => [streets[s * S.size + S.a], streets[s * S.size + S.b]], points = [[people[k + P.x], people[k + P.y]]]
   const [goalA, goalB] = end(goal), goalLength = streets[goal * S.size + S.length]
-  let node = people[k + P.ahead], length = 0
+  let node = people[k + P.ahead], street = people[k + P.street], length = 0, ticks = 0
   const go = (x, y) => {
-    const [px, py] = points.at(-1)
-    length += Math.abs(x - px) + Math.abs(y - py)
+    const [px, py] = points.at(-1), part = Math.abs(x - px) + Math.abs(y - py)
+    length += part
+    // Estimate each stretch at today's pace, including an actual ride but never a future connection.
+    if (part) ticks += part / city.pace(street, i)
     points.push([x, y])
   }
   for (let steps = 0; node >= 0 && steps < nodeCount; steps++) {
@@ -80,12 +82,13 @@ export function wayAhead(city, i) {
     const byA = dist[node * nodeCount + goalA], byB = dist[node * nodeCount + goalB]
     if (byA === FAR && byB === FAR) return null
     const to = byB === FAR || byA !== FAR && byA * MAP.unit + along <= byB * MAP.unit + goalLength - along ? goalA : goalB
-    if (to === node) break
-    const [a, b] = end(nodes[node * N.size + N.north + next[node * nodeCount + to]])
+    if (to === node) { street = goal; break }
+    street = nodes[node * N.size + N.north + next[node * nodeCount + to]]
+    const [a, b] = end(street)
     node = a === node ? b : a
   }
   go(buildings[g + B.doorX], buildings[g + B.doorY])
-  return { points, length }
+  return { points, length, ticks: Math.ceil(ticks) }
 }
 
 // Whether there is any way from where person `i` is to the door of building `to`, as `is_way` in people_cut_off.blood has it.

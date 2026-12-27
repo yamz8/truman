@@ -1,0 +1,94 @@
+namespace truman
+
+test "a day shift never runs through the night, including the last two rolls before midnight" {
+    let rng: u32 = 1
+    for _try in 0..1000 {
+        let (starts, ends) = some_shift(mut rng, false)
+        assert starts < ends
+    }
+    let t: Town = Town.new(120, 10000)
+    for i in 0..t.people.len() {
+        if t.people[i].age >= 18 { continue }
+        let (first, _) = household(t.people, i)
+        assert t.people[first].age >= 18 && !works_nights(t.people[first])
+    }
+}
+
+test "families keep separate cupboards even when everybody has to share the last house" {
+    let t: Town = Town.new(122, 40)
+    let together: Vec<i32> = bonds(t)
+    clear_all(mut t, KIND_HOME, 0)
+    assert bonds(t) == together
+    assert live_in(t, t.people[0].home) == 40
+    for p in mut t.people { p.supplies = 0 }
+    t.people[0].supplies = 800
+    unpack(mut t.people, 0)
+    let (_, end) = household(t.people, 0)
+    assert end < 40
+    for i in 0..40 { assert t.people[i].supplies == if i < end { 800 } else { 0 } }
+    assert is_sound(t)
+}
+
+test "a year brings one birthday each, first jobs, shorter commutes and retirements" {
+    let t: Town = Town.new(123, 1500)
+    let before: Vec<Person> = t.people.clone()
+    for day in 1..=YEAR_DAYS {
+        let tick: i32 = day * TICKS_PER_DAY
+        let _ = t.run(tick, tick + 1)
+    }
+    let (first, changed, retired) = (0i32, 0i32, 0i32)
+    for i in 0..t.people.len() {
+        let p: view Person = t.people[i]
+        let was: view Person = before[i]
+        let tick: i32 = last_time(t.memories, i, MEM_BIRTHDAY)
+        assert p.age == was.age + 1 && tick > 0 && tick % TICKS_PER_DAY == 0
+        assert memory_of(t, i, MEM_BIRTHDAY, tick).other == p.age
+        assert p.family == was.family
+        if p.age == 18 {
+            first += 1
+            assert t.buildings[p.work.to_u64()].kind == KIND_WORK && p.starts != p.ends
+        }
+        if p.age == 66 && was.work >= 0 {
+            retired += 1
+            assert p.work < 0 && p.doing != DO_WORK
+            assert memory_of(t, i, MEM_RETIRED, tick).place == was.work
+        }
+        if p.work != was.work && p.work >= 0 {
+            assert memory_of(t, i, MEM_DUTY, tick) == Memory { tick, what: MEM_DUTY, place: p.work, other: was.work }
+            if was.work < 0 || p.age == 18 { continue }
+            changed += 1
+            let home: Building = t.buildings[p.home.to_u64()]
+            let old: i32 = way_length(home, t.buildings[was.work.to_u64()], t.streets, t.dist, t.nodes.len())
+            let new: i32 = way_length(home, t.buildings[p.work.to_u64()], t.streets, t.dist, t.nodes.len())
+            assert new + WORTH_A_NEW_JOB * UNIT <= old
+        }
+    }
+    assert first > 0 && changed > 0 && retired > 0
+    assert is_sound(t)
+}
+
+test "families move together of their own accord, recording only the homes they actually take" {
+    let t: Town = Town.new(124, 1200)
+    let together: Vec<i32> = bonds(t)
+    let moved: i32 = 0
+    for day in 7..YEAR_DAYS {
+        let tick: i32 = day * TICKS_PER_DAY + 11 * HOUR
+        let before: Vec<Person> = t.people.clone()
+        let _ = t.run(tick, tick + 1)
+        assert together == bonds(t)
+        for i in 0..t.people.len() {
+            let was: view Person = before[i]
+            let p: view Person = t.people[i]
+            let entry: Memory = memory_of(t, i, MEM_MOVED, tick)
+            if p.home == was.home {
+                assert entry.what == MEM_NONE
+            } else {
+                moved += 1
+                assert entry == Memory { tick, what: MEM_MOVED, place: p.home, other: was.home }
+                assert p.friend == was.friend
+            }
+        }
+        assert is_sound(t)
+    }
+    assert moved > 0
+}

@@ -223,7 +223,7 @@ test "a household eats from one cupboard, and what one of them buys is for all" 
         for i in 1..town.people.len() {
             let p: view Person = town.people[i]
             let other: view Person = town.people[i - 1]
-            if p.home != other.home || p.walking + other.walking > 0 || p.place != p.home || other.place != p.home { continue }
+            if p.family != other.family || p.walking + other.walking > 0 || p.place != p.home || other.place != other.home { continue }
             if p.supplies != other.supplies { bad += 1 }
             if is_child(p) && p.supplies > had[i] { filled += 1 }
             had[i] = p.supplies
@@ -235,13 +235,9 @@ test "a household eats from one cupboard, and what one of them buys is for all" 
 
 test "a town with nowhere to go still feeds its people" {
     let t: Town = Town.new(12, 60)
-    // Not even a festival.
-    for b in mut t.buildings { if b.kind == KIND_PARK { b.kind = KIND_GONE } }
+    // Even on a birthday there must be no new jobs to take up or festivals to go to.
+    for kind in [KIND_WORK, KIND_SCHOOL, KIND_PARK, KIND_CAFE, KIND_SHOP] { clear_all(mut t, kind, 0) }
     for p in mut t.people {
-        p.work = -1
-        p.shop = -1
-        p.cafe = -1
-        p.park = -1
         p.friend = -1
         p.supplies = 0
     }

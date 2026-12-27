@@ -93,6 +93,7 @@ pub struct Building {
     door_y: i32 = 0
     inside: i32 = 0
     built: i32 = 0
+    takings: i32 = 0
 }
 
 /// One person. `place` is the building they're in, or walking to when `walking` is 1.
@@ -126,6 +127,12 @@ pub struct Person {
     joy: i32 = 1000
     supplies: i32 = 1000
     rng: u32 = 1
+    /// The first member of this household. Two households can share an address and still live separately.
+    family: i32 = 0
+    balance: i32 = 500
+    riding: i32 = 0
+    /// Someone they still know after finding a closer friend.
+    old_friend: i32 = -1
 }
 
 /// How many things each person remembers. The memories of all stand in one array, person after person.
@@ -177,6 +184,10 @@ pub const MEM_FESTIVAL: i32 = 14
 pub const MEM_MARKET: i32 = 15
 /// Became friends with person `other` at `place`, where both of them had half an hour or longer.
 pub const MEM_FRIEND: i32 = 16
+/// Retired from work at `place`.
+pub const MEM_RETIRED: i32 = 17
+/// Turned `other` years old.
+pub const MEM_BIRTHDAY: i32 = 18
 
 /// What can happen in a town, by itself or because the player calls for it.
 pub const EVENT_NONE: i32 = 0

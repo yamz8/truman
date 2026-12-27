@@ -51,6 +51,7 @@ pub fn set_out(mut p: Person, to: i32, nodes: [Node], mut streets: [Street], mut
 
 /// Turns `p`, who is out on a street, towards `to` from where they are.
 pub fn turn_to(mut p: Person, to: i32, nodes: [Node], streets: [Street], buildings: [Building], dist: [u16]) {
+    p.riding = 0
     let goal: Building = buildings[to.to_u64()]
     let street: Street = streets[p.street.to_u64()]
     p.place = to
@@ -109,6 +110,7 @@ pub fn walk(mut p: Person, pace: i32, nodes: [Node], mut streets: [Street], mut 
             break
         }
         p.along = to
+        p.riding = 0
         left -= gap
         if p.ahead < 0 {
             place_on_map(mut p, nodes, streets)

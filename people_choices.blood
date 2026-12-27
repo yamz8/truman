@@ -232,7 +232,14 @@ priv fn is_in(people: [Person], i: u64, tick: i32) -> bool {
 /// can; when nobody is in, the visit is over soon.
 priv fn keep_company(mut people: [Person], mut memories: [Memory], i: u64, streets: [Street], buildings: [Building], dist: [u16], nodes: u64, tick: i32) {
     let friend: u64 = people[i].friend.to_u64()
+    // If the friend moved during the walk, this is no longer their door.
+    if people[friend].home != people[i].place {
+        people[i].doing = DO_REST
+        people[i].until = tick
+        return
+    }
     if !is_in(people, friend, tick) {
+        people[i].doing = DO_REST
         people[i].until = tick + 5 * TICKS_PER_MINUTE
         remember(mut memories, i, Memory { tick, what: MEM_MISSED, place: people[i].place, other: people[i].friend })
         return
@@ -271,10 +278,20 @@ priv fn meet_people(mut people: [Person], mut memories: [Memory], i: u64, buildi
     }
     if best < 0 { return }
     let other: u64 = best.to_u64()
-    if is_lonely(people, other, buildings) { people[other].friend = i.to_i32() }
-    people[i].friend = best
+    if is_lonely(people, other, buildings) {
+        befriend(mut people[other], i.to_i32())
+    } else if people[other].old_friend < 0 && people[other].friend != i.to_i32() {
+        people[other].old_friend = i.to_i32()
+    }
+    befriend(mut people[i], best)
     remember(mut memories, i, Memory { tick, what: MEM_FRIEND, place, other: best })
     remember(mut memories, other, Memory { tick, what: MEM_FRIEND, place, other: i.to_i32() })
+}
+
+/// Having somebody nearby to visit doesn't mean losing touch with an older friend.
+priv fn befriend(mut p: Person, who: i32) {
+    if p.friend >= 0 || p.old_friend == who { p.old_friend = p.friend }
+    p.friend = who
 }
 
 /// Whether person `i` has no friend, or one who lives too far away.
@@ -306,7 +323,7 @@ priv fn decide(mut people: [Person], mut memories: [Memory], events: [Event], i:
         if people[i].doing == duty && plan.end - tick > HOUR && people[i].food < 900 {
             // Lunch: at a cafe if theirs is round the corner, or else where they are.
             let near: bool = trip(people[i], place, people[i].cafe, streets, buildings, dist, n) < HOUR / 4
-            if near && people[i].age >= 18 && between(tick, 7, 22) && go(mut people, mut memories, events, i, people[i].cafe, DO_EAT, nodes, mut streets, mut buildings, dist, tick) { return }
+            if near && people[i].balance >= CAFE_COST && people[i].age >= 18 && between(tick, 7, 22) && go(mut people, mut memories, events, i, people[i].cafe, DO_EAT, nodes, mut streets, mut buildings, dist, tick) { return }
             let _ = go(mut people, mut memories, events, i, place, DO_EAT, nodes, mut streets, mut buildings, dist, tick)
         } else {
             let _ = go(mut people, mut memories, events, i, place, duty, nodes, mut streets, mut buildings, dist, tick)
@@ -376,6 +393,7 @@ priv fn wish_of(people: [Person], events: [Event], i: u64, plan: Plans, free: i3
     let food: i32 = people[i].food
     let energy: i32 = people[i].energy
     let supplies: i32 = people[i].supplies
+    let can_spend: bool = people[i].balance >= CAFE_COST
 
     // People drop in at the shop on their way sooner than they go out for it.
     let low: bool = supplies < if place == base { 300 } else { 500 }
@@ -391,8 +409,8 @@ priv fn wish_of(people: [Person], events: [Event], i: u64, plan: Plans, free: i3
     let mealtime: bool = between(tick, 6, 9) || between(tick, 12, 14) || between(tick, 17, 20) || plan.leave - tick < 3 * HOUR / 2
     if food < if mealtime { PECKISH } else { HUNGRY } && tick + HOUR / 3 <= free {
         // Who can't go home has no kitchen.
-        let treat: bool = cut || roll < if day_off { 30 } else { 15 }
-        if (treat || supplies < 40) && age >= 12 && between(tick, 7, 22) && at_cafe >= HOUR * 2 / 3 { return (DO_EAT, cafe) }
+        let treat: bool = can_spend && roll < if day_off { 30 } else { 15 }
+        if (cut || treat || supplies < 40 && (can_spend || food < HUNGRY)) && age >= 12 && between(tick, 7, 22) && at_cafe >= HOUR * 2 / 3 { return (DO_EAT, cafe) }
         return (DO_EAT, base)
     }
     if energy < TIRED || tick + HOUR / 3 > free { return (DO_REST, base) }
@@ -413,7 +431,7 @@ priv fn wish_of(people: [Person], events: [Event], i: u64, plan: Plans, free: i3
             // Who stays with their friend is there already.
             if (cut || door != place) && time_at(people[i], door, base, STROLL, out, streets, buildings, dist, nodes, tick) >= HOUR * 2 / 3 { return (DO_VISIT, door) }
         }
-        if age >= 16 && food < STUFFED && pick >= 55 && pick < 85 && between(tick, 8, 22) && place != cafe && at_cafe >= HOUR / 2 { return (DO_EAT, cafe) }
+        if can_spend && age >= 16 && food < STUFFED && pick >= 55 && pick < 85 && between(tick, 8, 22) && place != cafe && at_cafe >= HOUR / 2 { return (DO_EAT, cafe) }
         if !cut { return (DO_PLAY, base) }
     }
     (DO_REST, base)

@@ -18,7 +18,7 @@ struct Witness {
 
 fn Witness.new(t: Town, tick: i32) -> Witness {
     let n: u64 = t.people.len()
-    let w: Witness = Witness { place: Vec.filled(n, -1), since: Vec.filled(n, tick), home_at: Vec.filled(n, -1), work_at: Vec.filled(n, -1), cut_at: Vec.filled(n, -1), been: Set.new(), written: Vec.filled(17, 0) }
+    let w: Witness = Witness { place: Vec.filled(n, -1), since: Vec.filled(n, tick), home_at: Vec.filled(n, -1), work_at: Vec.filled(n, -1), cut_at: Vec.filled(n, -1), been: Set.new(), written: Vec.filled(MEM_BIRTHDAY.to_u64() + 1, 0) }
     w.look(t, tick)
     w
 }
@@ -181,7 +181,7 @@ test "who sleeps away from home as there is no way there tells of it in the morn
 }
 
 test "whatever a diary tells of a week with closed bridges and new and cleared buildings is true" {
-    let written: Vec<i32> = Vec.filled(17, 0)
+    let written: Vec<i32> = Vec.filled(MEM_BIRTHDAY.to_u64() + 1, 0)
     for seed: u32 in 64..67 { live_through(seed, mut written) }
     for what in MEM_MOVED..MEM_FESTIVAL { assert what == MEM_IDLE || what == MEM_HOSTED || written[what.to_u64()] > 0 }
 }
@@ -213,6 +213,31 @@ test "nobody tells of a night they worked through or came late to, or of being l
     }
 }
 
+test "a visitor who finds their friend has moved never meets them at the old door" {
+    let t: Town = Town.new(7, 2)
+    let homes: Vec<i32> = all_of(t.buildings, KIND_HOME)
+    let noon: i32 = 12 * HOUR
+    t.people[0] = Person { home: homes[0], place: homes[1], doing: DO_VISIT, friend: 1 }
+    t.people[1] = Person { home: homes[2], place: homes[2], doing: DO_EAT, until: noon + 100 }
+    start_on(mut t.people, mut t.memories, t.events, 0, t.streets, t.buildings, t.dist, t.nodes.len(), noon)
+    assert how_many(t.memories, MEM_VISIT) == 0 && how_many(t.memories, MEM_MISSED) == 0
+    assert memory_of(t, 1, MEM_VISIT, noon).what == MEM_NONE
+    assert t.people[1].doing == DO_EAT && t.people[1].until == noon + 100
+    assert t.people[0].doing != DO_VISIT && t.people[0].until == noon
+}
+
+test "a missed visit is remembered without the pleasure of good company" {
+    let t: Town = Town.new(7, 2)
+    let homes: Vec<i32> = all_of(t.buildings, KIND_HOME)
+    let noon: i32 = 12 * HOUR
+    t.people[0] = Person { home: homes[0], place: homes[1], doing: DO_VISIT, friend: 1 }
+    t.people[1] = Person { home: homes[1], place: homes[2] }
+    start_on(mut t.people, mut t.memories, t.events, 0, t.streets, t.buildings, t.dist, t.nodes.len(), noon)
+    assert memory_of(t, 0, MEM_MISSED, noon).other == 1
+    assert how_many(t.memories, MEM_VISIT) == 0 && t.people[0].doing != DO_VISIT
+    assert t.people[0].until == noon + 5 * TICKS_PER_MINUTE
+}
+
 test "only who has no friend near enough to see makes one: of their age, where both stay for half an hour, and a few a day" {
     let t: Town = Town.new(47, 1000)
     let n: u64 = t.people.len()
@@ -231,6 +256,7 @@ test "only who has no friend near enough to see makes one: of their age, where b
             let p: view Person = t.people[i]
             if p.friend == before[i] { continue }
             let home: Building = t.buildings[p.home.to_u64()]
+            if before[i] >= 0 { assert p.old_friend == before[i] }
             // More than an hour's walk as the crow flies, with others in the way.
             if before[i] >= 0 { assert between_doors(home, t.buildings[t.people[before[i].to_u64()].home.to_u64()]) * 5 / 4 > HOUR * p.speed }
             let friend: u64 = p.friend.to_u64()
@@ -285,5 +311,5 @@ fn live_through(seed: u32, mut written: Vec<i32>) {
         }
         w.look(t, tick - 1)
     }
-    for what in 0..17 { written[what] += w.written[what] }
+    for what in 0..written.len() { written[what] += w.written[what] }
 }

@@ -60,13 +60,11 @@ priv fn change_needs(mut people: [Person], events: [Event], i: u64, tick: i32) {
     }
 }
 
-/// The people who share the home of person `i`: from the first up to, not including, the second. They stand together in the array.
+/// Family members stand together in the array and stay together through every move.
 priv fn household(people: [Person], i: u64) -> (u64, u64) {
-    let home: i32 = people[i].home
-    let first: u64 = i
+    let first: u64 = people[i].family.to_u64()
     let end: u64 = i + 1
-    while first > 0 && people[first - 1].home == home { first -= 1 }
-    while end < people.len() && people[end].home == home { end += 1 }
+    while end < people.len() && people[end].family == people[i].family { end += 1 }
     (first, end)
 }
 
