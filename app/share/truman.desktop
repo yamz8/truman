@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Truman
+Comment=A town whose people live their own days
+Comment[da]=En by, hvor folk lever deres egne dage
+Exec=truman
+Icon=truman
+Terminal=false
+Categories=Game;Simulation;
+StartupWMClass=truman
