@@ -138,6 +138,26 @@ test "an old friend can draw someone to a festival and meet them there" {
     assert memory_of(t, 1, MEM_FESTIVAL, starts + 2).other == 2
 }
 
+test "shoppers already in the park when the market opens count as guests and remember it" {
+    let t: Town = Town.new(63, 2)
+    let park: i32 = good_park(t.buildings, 0)
+    let starts: i32 = 12 * HOUR
+    assert call(mut t, EVENT_MARKET, park, starts - 2 * QUARTER) == POSSIBLE
+    for i in 0..2 {
+        send(mut t, i, park)
+        assert stroll(mut t, i, 1000) > 0
+        t.people[i].doing = if i == 0 { DO_SHOP } else { DO_PLAY }
+        t.people[i].until = starts + HOUR
+    }
+    let _ = t.run(starts - 1, starts)
+    assert recalled(t, MEM_MARKET, park) == 0
+    let _ = t.run(starts, starts + 2)
+    assert t.buildings[park.to_u64()].takings == 2
+    assert latest(t, EVENT_MARKET).guests == 1
+    assert memory_of(t, 0, MEM_MARKET, starts).place == park
+    assert recalled(t, MEM_MARKET, park) == 1
+}
+
 test "on market day people near the market do their shopping there, and come home with full bags" {
     let t: Town = Town.new(63, 1000)
     let _ = t.run(0, 7 * TICKS_PER_DAY)

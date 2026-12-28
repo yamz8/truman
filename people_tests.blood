@@ -17,9 +17,12 @@ test "nobody is lost or counted twice, all day long" {
     assert counts_agree(t)
     let from: i32 = 0
     while from < TICKS_PER_DAY {
-        let _ = t.run(from, from + 720)
+        let walking: u32 = t.run(from, from + 720)
         from += 720
         assert counts_agree(t)
+        let out: u32 = 0
+        for street in t.streets { out += street.load.to_u32() }
+        assert walking == out
     }
 }
 
