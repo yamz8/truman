@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises"
 import { expand, shorten } from "../web/book.js"
 import { MAX_CHANGES, pack, unpack } from "../web/changes.js"
 import { B, City, EVENT, P, REASON, S, TICKS_PER_DAY, load } from "../web/city.js"
+import { diary, homeThen } from "../web/diary.js"
 import { affectedBy, beforeChange, schedule, weather } from "../web/living.js"
 import { News } from "../web/news.js"
 import { RecentSave, Replay, readLink, writeLink } from "../web/replay.js"
@@ -71,6 +72,8 @@ function town(count = 100) {
   const link = writeLink(city, { sort: "person", number: 0, tab: "diary" }, 0, false, 12)
   assert.deepEqual(readLink(link), { code: city.code, people: city.count, skip: city.tick, speed: 0, plan: [], person: 0, tab: "diary", building: null, edition: 12, stats: false })
   assert.deepEqual(readLink(expand(shorten(link))), readLink(link))
+  const full = "#tab=diary&person=0&code=East/West"
+  assert.deepEqual(readLink(expand(full)), readLink(full))
   const market = readLink("#code=truman&people=50000&changes=e2-1_30c.e2-2_2xk&skip=12600")
   const replay = new Replay(market.skip, market.plan)
   assert.equal(replay.until, 12600)
@@ -195,6 +198,40 @@ function town(count = 100) {
   news.run(18000 - city.tick)
   assert(news.papers[0].lead.head.startsWith("Boxes on " + street))
   assert.equal(news.search(street.toUpperCase())[0].paper.no, 1)
+  city.free()
+}
+
+// A resident can lose a job and a home while paused. Only one of those buildings held them.
+{
+  const { city, news, tools, words } = town(1)
+  news.run(2500)
+  const work = city.people[P.work], home = city.people[P.home]
+  assert.equal(city.people[P.place], home)
+  tools.repeat(["clear", work], true)
+  tools.repeat(["clear", home], true)
+  const buildings = parts => parts.filter(part => part.sort === "building").map(part => part.number)
+  assert.deepEqual(diary(city, words, 0).map(entry => buildings(entry.text)), [[work, city.people[P.work]], [home, city.people[P.home]]])
+  news.run(18000 - city.tick)
+  const { lead } = news.papers[0]
+  assert(lead.head.includes(words.building(work)))
+  assert.deepEqual(buildings(lead.more.flat()), [city.people[P.work]])
+  assert.match(lead.more.flat().join(""), /worked there/)
+  city.free()
+}
+
+// Clearing the replacement home too must not rewrite the address before either move.
+{
+  const { city, news, tools, words } = town(1)
+  news.run(2500)
+  const first = city.people[P.home]
+  tools.repeat(["clear", first], true)
+  const second = city.people[P.home]
+  tools.repeat(["clear", second], true)
+  assert.equal(homeThen(city, 0, city.tick - 1), first)
+  news.run(18000 - city.tick)
+  const { lead } = news.papers[0]
+  assert.match(lead.more.flat().map(part => part.name ?? part).join(""), /They moved to /)
+  assert(lead.more.flat().some(part => part.name === words.building(second)))
   city.free()
 }
 

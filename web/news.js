@@ -234,15 +234,19 @@ class Edition {
   #cleared({ n, time }) {
     const { story, all, best, size, pick } = this, name = this.words.building(n), { kind } = this.words.plots[n], home = kind === KIND.home, school = kind === KIND.school
     const now = one => one.tick === time, inside = all(MEMORY.turnedOut, one => now(one) && one.place === n), moved = all(MEMORY.moved, one => now(one) && one.other === n)
-    const duty = all(MEMORY.duty, one => now(one) && one.other === n), idle = all(MEMORY.idle, one => now(one) && one.place === n), hit = [...new Set([...inside, ...moved, ...duty, ...idle].map(({ i }) => i))].map(i => ({ i }))
+    const duty = all(MEMORY.duty, one => now(one) && one.other === n), idle = all(MEMORY.idle, one => now(one) && one.place === n)
+    // A second clearance at the same tick can put this person in another story.
+    const count = new Map()
+    for (const { i } of [...inside, ...moved, ...duty, ...idle]) count.set(i, (count.get(i) ?? 0) + 1)
+    const hit = Array.from(count.keys(), i => ({ i }))
     story("change", hit.length ? 600 + size(hit.length) : 170, used => {
-      const then = ({ i }) => recall(this.city, i, time).filter(now), one = best(hit, used, one => then(one).length), child = one && this.age(one.i) < 18
-      const [was, to, next, none] = [MEMORY.turnedOut, MEMORY.moved, MEMORY.duty, MEMORY.idle].map(what => one && then(one).find(one => one.what === what))
+      const one = best(hit, used, ({ i }) => count.get(i))
+      const [was, to, next, none] = [inside, moved, duty, idle].map(list => one && list.find(({ i }) => i === one.i))
       return {
-        head: moved.length ? pick(8, `Goodbye, ${name}`, `Boxes on ${this.words.street(this.words.plots[n].street)}: ${people(moved.length)} move house`, `${name} is gone, and its people have a new home`) : pick(9, `Goodbye, ${name}`, `An empty lot where ${name} stood`, `${name} is no more`),
+        head: moved.length ? pick(8, `Goodbye, ${name}`, `Boxes on ${this.words.street(this.words.plots[n].street)}: ${many(moved.length, "person moves", "people move")} house`, `${name} is gone, and its people have a new home`) : pick(9, `Goodbye, ${name}`, `An empty lot where ${name} stood`, `${name} is no more`),
         first: [`${name} was cleared away ${on(time)}.${moved.length ? ` ${cap(people(moved.length))} had to move.` : inside.length ? ` ${cap(people(inside.length))} ${inside.length === 1 ? "was" : "were"} inside and had to leave.` : ""}`],
-        more: [one && tell`${this.who(one.i)}, ${this.age(one.i)}, ${was ? "was there at that moment" : home ? "lived there" : school && child ? "learned there" : "worked there"}.${to ? tell` Their new home is ${this.where(to.place)}.` : ""}${next ? tell` They ${child ? "go to" : "work at"} ${this.where(next.place)} now.` : ""}${none ? child ? " There is no other school for them." : " There is no other work for them yet." : ""}`,
-          duty.length > 1 && [`${cap(people(duty.length))} ${school ? "went on to another school" : "found work somewhere else"}.`], idle.length > 1 && [`${cap(many(idle.length, "person has", "people have"))} no ${school ? "school" : "work"} now.`]],
+        more: [one && tell`${this.who(one.i)}, ${this.age(one.i)}, ${was ? "was there at that moment" : home ? "lived there" : school ? "learned there" : "worked there"}.${to ? tell` They moved to ${this.where(to.place)}.` : ""}${next ? tell` They ${school ? "transferred to" : "found work at"} ${this.where(next.place)}.` : ""}${none ? school ? " There was no other school for them." : " There was no other work for them." : ""}`,
+          duty.length > 1 && [`${cap(people(duty.length))} ${school ? "went on to another school" : "found work somewhere else"}.`], idle.length > 1 && [`${cap(people(idle.length))} were left without ${school ? "a school" : "work"}.`]],
         faces: one ? [one.i] : [], scene: "gap",
       }
     }, `${name} cleared away`)
