@@ -22,20 +22,24 @@ jobs:
       BLOOD_WASM_LD: /usr/bin/wasm-ld-18
     steps:
       # Keep the v6 actions fixed to the same builds on pushes and pull requests.
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - &checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
         with:
           node-version: 24
-      - name: Install the Blood toolchain and WebAssembly linker
+      - name: Install Clang and the WebAssembly linker
         run: |
           sudo apt-get update
           sudo apt-get install -y clang-18 lld-18
+      - &blood
+        name: Install the Blood toolchain
+        run: |
           cd "$RUNNER_TEMP"
-          archive=blood-0.0.25-linux-x86_64.tar.gz
-          curl --fail --location --retry 3 --output "$archive" "https://github.com/anomalyco/blood/releases/download/v0.0.25/$archive"
-          echo "0c5e90877eda2a174500dbe02f37b35b0c5e771a7e60919b3eb42cb517fd7e84  $archive" | sha256sum --check
+          archive=blood-0.0.26-linux-x86_64.tar.gz
+          curl --fail --location --retry 3 --output "$archive" "https://github.com/anomalyco/blood/releases/download/v0.0.26/$archive"
+          echo "48d8559540831112ae35d5699db990eec5176566eee8e3ac29505fd34e62c1e6  $archive" | sha256sum --check
           mkdir blood
           tar -xzf "$archive" -C blood
           echo "$RUNNER_TEMP/blood" >> "$GITHUB_PATH"
@@ -66,6 +70,26 @@ jobs:
         uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: dist
+
+  native:
+    # The desktop app uses the private graphics API of Arch's Qt build.
+    runs-on: ubuntu-24.04
+    container: archlinux:base
+    timeout-minutes: 20
+    steps:
+      - name: Install the native build and test dependencies
+        run: |
+          pacman -Syu --noconfirm --needed git base-devel cmake clang lld nodejs \
+            qt6-base qt6-declarative qt6-shadertools qt6-svg ttf-dejavu xorg-server-xvfb xorg-xauth
+      - *checkout
+      - *blood
+      - name: Exercise the Qt window and compare native and WebAssembly towns
+        env:
+          QT_QUICK_BACKEND: rhi
+          LIBGL_ALWAYS_SOFTWARE: '1'
+        run: |
+          bin/build
+          xvfb-run -a app/bin/test
 
   publish:
     if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'

@@ -20,10 +20,16 @@ Drag to move around and scroll to look closer.
 
 ## Build
 
-It needs Blood, CMake, Qt 6 with its shader tools, and for the tests Node.js and the website's `web/city.wasm`, which `bin/build` in the root makes.
+From the repository root, build with [Blood](../README.md#run-it), a C++20 compiler, CMake and Qt 6 with its shader tools.
 
 ```sh
 app/bin/build && app/build/truman
+```
+
+The tests use Node.js to compare the desktop simulation with the website. Build the WebAssembly module first and run the tests with `DISPLAY` set.
+
+```sh
+bin/build
 app/bin/test
 ```
 

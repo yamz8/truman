@@ -94,7 +94,9 @@ The current rules use version 1. Opening an older unversioned link applies today
 
 ## Run it
 
-Use [Blood 0.0.25](https://github.com/anomalyco/blood/releases/tag/v0.0.25), a C compiler, `wasm-ld` from LLVM's `lld`, Python 3 to serve the files and Node.js 24 or newer for the checks. Playing needs a browser with WebGL2 and WebAssembly.
+The [Omarchy desktop app](app/README.md) runs the same simulation across several towns with up to a million residents.
+
+Use [Blood 0.0.26](https://github.com/anomalyco/blood/releases/tag/v0.0.26), a C compiler, `wasm-ld` from LLVM's `lld`, Python 3 to serve the files and Node.js 24 or newer for the checks. Playing needs a browser with WebGL2 and WebAssembly.
 
 ```sh
 bin/build    # compiles the city
@@ -113,6 +115,8 @@ The simulation uses only whole numbers and a random number generator of its own,
 ```sh
 blood check && blood lint && blood test
 bin/build && node bin/check.mjs
+# With the desktop build dependencies and DISPLAY set
+app/bin/test
 # With bin/serve running in another terminal
 node bin/drive.mjs bin/browser-check.mjs http://127.0.0.1:8361/
 # Also replay the two-market evening at 50,000 residents
