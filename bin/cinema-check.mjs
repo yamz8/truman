@@ -1,10 +1,18 @@
 // The camera follows the live town without advancing or editing it.
 import assert from "node:assert/strict"
 import { readFile } from "node:fs/promises"
+import { Camera } from "../web/camera.js"
 import { Cinema } from "../web/cinema.js"
 import { City, load, MAP, P } from "../web/city.js"
 import { News } from "../web/news.js"
 import { Words } from "../web/words.js"
+
+// When the phone's panels meet, the next frame must still be able to zoom back out.
+const map = new Camera()
+map.resize(568, 320, { left: 0, top: 160, right: 568, bottom: 160 }, true)
+map.resize(568, 320, { left: 0, top: 80, right: 568, bottom: 240 })
+map.step(1 / 60)
+assert.ok(map.scale > 0 && Number.isFinite(map.scale))
 
 const wasm = await load(await readFile(new URL("../web/city.wasm", import.meta.url)))
 const city = new City(wasm, "truman", 1000), words = new Words(city), news = new News(city, words)

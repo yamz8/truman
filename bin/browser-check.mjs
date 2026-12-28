@@ -196,6 +196,12 @@ export default async (page, [base = "http://127.0.0.1:8361/", directory]) => {
   assert.equal(readLink(await hash()).plan.length, 1)
   console.log("Following a stranded resident, undo after press time and replay recovery passed")
 
+  await press('[data-speed="4"]')
+  await press('[data-speed="0"]')
+  assert.equal(readLink(await hash()).speed, 0)
+  await press('[data-speed="0"]')
+  assert.equal(readLink(await hash()).speed, 4)
+
   // This is a full evening at 50,000 residents, so it can take a minute on slower computers.
   if (process.env.TRUMAN_LARGE === "1") {
     await page.open(base + "#code=truman&people=1000&speed=0&changes=e2-1_30c.e2-2_2xk&skip=12600", 300)
@@ -243,4 +249,23 @@ export default async (page, [base = "http://127.0.0.1:8361/", directory]) => {
   await shot("phonebook")
   assert.equal(await get("#book","open"), true)
   console.log("Touch newspaper, person panel and town book passed")
+
+  // A short phone needs room between the clock and the confirmation to tap the map.
+  await press("#leave", true)
+  const settled = () => page.eval("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))")
+  for (const [width, height] of [[320, 568], [568, 320], [667, 375]]) {
+    await page.size(width, height, true)
+    await settled()
+    await press('[data-tool="home"]', true)
+    await wait('!document.getElementById("plan").hidden')
+    await settled()
+    const [top, bottom] = await page.eval('[document.querySelector("header").getBoundingClientRect().bottom, document.getElementById("plan").getBoundingClientRect().top]')
+    assert.ok(bottom - top >= 100, `Only ${bottom - top}px of map left for editing at ${width}×${height}`)
+    const hint = await get("#plan-text")
+    await page.tap(width / 2, (top + bottom) / 2)
+    await wait('document.getElementById("plan-text").innerText !== ' + JSON.stringify(hint))
+    await shot("editing-" + width)
+    await press("#plan-shut", true)
+  }
+  console.log("Short phones can aim a tool in portrait and landscape")
 }

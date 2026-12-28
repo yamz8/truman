@@ -395,3 +395,22 @@ dialog nav button { flex: 1; border: none; }
   #news .turns button { padding-inline: 4px; font-size: 13px; }
   #news .turns .away { font-size: 22px; min-width: 28px; }
 }
+
+/* On short phones the clock and the full kit can cover the entire town.
+   Once a tool is chosen, its close button brings the kit back. */
+@media (max-width: 700px) and (max-height: 700px) {
+  #side:has(#tools.open) header :is(#reading, #views, #outing, #out) { display: none; }
+  .holding #tools.open #kit { display: none; }
+  #pulse { column-gap: 6px; overflow-x: auto; }
+}
+@media (max-width: 370px), (max-width: 700px) and (max-height: 480px) {
+  #controls { column-gap: 5px; font-size: 14px; }
+  #controls button { padding-inline: 5px; }
+}
+@media (min-width: 460px) and (max-width: 700px) and (max-height: 480px) {
+  #kit { grid-template-columns: repeat(7, 1fr); margin: 0; }
+  #tools #kit button { grid-column: auto; }
+  .holding #tools.open { padding-block: 0; background: none; box-shadow: none; }
+  .holding #tools.open #pulse { display: none; }
+  #tools #affected { margin: 0; }
+}
