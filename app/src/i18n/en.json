@@ -8,16 +8,20 @@
     "one": "%Ln person",
     "other": "%Ln people"
   },
+  "1, 4 or 16 times the speed": "1, 4 or 16 times the speed",
+  "Building the town": "Building the town",
   "Drag or scroll": "Drag or scroll",
   "Look closer or from farther away": "Look closer or from farther away",
+  "More or fewer people": "More or fewer people",
   "Move around, or look closer": "Move around, or look closer",
   "Pause or go on": "Pause or go on",
   "Paused": "Paused",
   "Quit": "Quit",
-  "See the whole town": "See the whole town",
+  "See everything": "See everything",
   "Show or hide the shortcuts": "Show or hide the shortcuts",
-  "Waking the town up": "Waking the town up",
-  "a step of the town, run by Blood": "a step of the town, run by Blood",
+  "The first night goes by": "The first night goes by",
+  "a step of the towns, run by Blood": "a step of the towns, run by Blood",
   "frames a second": "frames a second",
+  "of full speed: too much to keep up with": "of full speed: too much to keep up with",
   "of the time, Blood is busy": "of the time, Blood is busy"
 }

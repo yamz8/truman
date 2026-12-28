@@ -36,14 +36,19 @@ ApplicationWindow {
     Shortcut { sequence: "="; onActivated: win.zoom(1.5) }
     Shortcut { sequence: "-"; onActivated: win.zoom(1 / 1.5) }
     Shortcut { sequence: "0"; onActivated: town.showAll() }
+    Shortcut { sequence: "Up"; onActivated: backend.choice = Math.min(backend.choice + 1, backend.choices.length - 1) }
+    Shortcut { sequence: "Down"; onActivated: backend.choice = Math.max(backend.choice - 1, 0) }
+    Shortcut { sequence: "1"; onActivated: backend.speed = 1 }
+    Shortcut { sequence: "2"; onActivated: backend.speed = 4 }
+    Shortcut { sequence: "3"; onActivated: backend.speed = 16 }
 
     // Comes with every frame the window shows, and stops while nobody can see it.
     FrameAnimation {
-        running: backend.ready && !backend.paused && win.visible
+        running: !backend.paused && win.visible
         onTriggered: backend.advance(frameTime)
     }
 
-    // The town is a map: it never mirrors.
+    // The towns are a map: it never mirrors.
     TownView {
         id: town
         objectName: "town"
@@ -107,9 +112,9 @@ ApplicationWindow {
                     font.pixelSize: 16
                 }
                 Label {
-                    text: backend.paused ? qsTr("Paused") : qsTr("%Ln out now", "", backend.out)
+                    text: backend.paused ? qsTr("Paused") : backend.hurrying ? qsTr("The first night goes by") : qsTr("%Ln out now", "", backend.out)
                     font.pixelSize: 16
-                    color: backend.paused ? theme.accent : theme.foreground
+                    color: backend.paused || backend.hurrying ? theme.accent : theme.foreground
                 }
 
                 GridLayout {
@@ -117,33 +122,84 @@ ApplicationWindow {
                     columns: 2
                     columnSpacing: 12
                     rowSpacing: 2
-                    visible: backend.framesPerSecond > 0
+                    visible: backend.framesPerSecond > 0 && !backend.hurrying
 
                     Label { objectName: "step"; text: qsTr("%1 ms").arg(number(backend.stepMs, 2)); color: theme.accent; font.bold: true; Layout.alignment: Qt.AlignRight }
-                    Label { text: qsTr("a step of the town, run by Blood") }
+                    Label { text: qsTr("a step of the towns, run by Blood") }
                     Label { text: number(backend.share * 100, 1) + "%"; color: theme.accent; font.bold: true; Layout.alignment: Qt.AlignRight }
                     Label { text: qsTr("of the time, Blood is busy") }
                     Label { text: number(backend.framesPerSecond, 0); color: theme.accent; font.bold: true; Layout.alignment: Qt.AlignRight }
                     Label { text: qsTr("frames a second") }
+                    // Said only when it is true: with too much to do, time in the towns runs slower.
+                    Label { visible: backend.pace < .95; text: number(backend.pace * 100, 0) + "%"; color: theme.accent; font.bold: true; Layout.alignment: Qt.AlignRight }
+                    Label { visible: backend.pace < .95; text: qsTr("of full speed: too much to keep up with") }
                 }
             }
         }
 
-        ColumnLayout {
+        Label {
             anchors.centerIn: parent
-            spacing: 16
             visible: !backend.ready
+            text: qsTr("Building the town")
+            font.pixelSize: 22
+        }
 
-            Label {
-                Layout.alignment: Qt.AlignHCenter
-                text: qsTr("Waking the town up")
-                font.pixelSize: 22
-            }
-            ProgressBar {
-                Layout.preferredWidth: 280
-                value: backend.progress
+        Rectangle {
+            anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; margins: 16 }
+            width: controls.implicitWidth + 24
+            height: controls.implicitHeight + 16
+            color: Qt.alpha(theme.background, .92)
+            border.color: theme.colors.selection
+            radius: theme.radius
+
+            RowLayout {
+                id: controls
+                anchors.centerIn: parent
+                spacing: 4
+
+                Repeater {
+                    model: backend.choices
+                    delegate: Choice {
+                        required property int index
+                        required property var modelData
+                        objectName: "choice" + index
+                        text: win.number(modelData, 0)
+                        picked: backend.choice === index
+                        onClicked: backend.choice = index
+                    }
+                }
+                Rectangle { Layout.preferredWidth: 1; Layout.preferredHeight: 20; Layout.margins: 6; color: theme.colors.selection }
+                Repeater {
+                    model: [1, 4, 16]
+                    delegate: Choice {
+                        required property var modelData
+                        objectName: "speed" + modelData
+                        text: win.number(modelData, 0) + "×"
+                        picked: backend.speed === modelData
+                        onClicked: backend.speed = modelData
+                    }
+                }
             }
         }
+    }
+
+    // One of a row of which one is picked.
+    component Choice: Rectangle {
+        id: choice
+        property alias text: caption.text
+        property bool picked
+        signal clicked()
+        implicitWidth: caption.implicitWidth + 20
+        implicitHeight: 28
+        radius: Math.min(4, theme.radius)
+        color: picked ? theme.accent : hover.hovered ? theme.colors.selection : "transparent"
+        Label {
+            id: caption
+            anchors.centerIn: parent
+            color: choice.picked ? theme.accentForeground : theme.foreground
+        }
+        HoverHandler { id: hover }
+        TapHandler { onTapped: choice.clicked() }
     }
 
     Popup {
@@ -169,8 +225,10 @@ ApplicationWindow {
             Repeater {
                 model: [
                     { keys: "Space", action: qsTr("Pause or go on") },
+                    { keys: "↑  ↓", action: qsTr("More or fewer people") },
+                    { keys: "1  2  3", action: qsTr("1, 4 or 16 times the speed") },
                     { keys: "+  −", action: qsTr("Look closer or from farther away") },
-                    { keys: "0", action: qsTr("See the whole town") },
+                    { keys: "0", action: qsTr("See everything") },
                     { keys: qsTr("Drag or scroll"), action: qsTr("Move around, or look closer") },
                     { keys: "?", action: qsTr("Show or hide the shortcuts") },
                     { keys: "Q", action: qsTr("Quit") }

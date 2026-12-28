@@ -8,16 +8,20 @@
     "one": "%Ln person",
     "other": "%Ln personer"
   },
+  "1, 4 or 16 times the speed": "1, 4 eller 16 gange farten",
+  "Building the town": "Byen bygges",
   "Drag or scroll": "Træk eller rul",
   "Look closer or from farther away": "Se nærmere eller længere væk",
+  "More or fewer people": "Flere eller færre personer",
   "Move around, or look closer": "Flyt rundt, eller se nærmere",
   "Pause or go on": "Pause eller fortsæt",
   "Paused": "På pause",
   "Quit": "Afslut",
-  "See the whole town": "Se hele byen",
+  "See everything": "Se det hele",
   "Show or hide the shortcuts": "Vis eller skjul genvejene",
-  "Waking the town up": "Byen vågner",
-  "a step of the town, run by Blood": "pr. skridt i byen, kørt af Blood",
+  "The first night goes by": "Den første nat går",
+  "a step of the towns, run by Blood": "pr. skridt i byerne, kørt af Blood",
   "frames a second": "billeder i sekundet",
+  "of full speed: too much to keep up with": "af fuld fart: for meget at følge med til",
   "of the time, Blood is busy": "af tiden arbejder Blood"
 }

@@ -7,9 +7,9 @@ layout(location = 0) out vec4 color;
 // Between two tiles the texture fades from one to the other, so half way is a smooth edge.
 float inside(float v) { return clamp((v - .5) / max(look.x, .02) + .5, 0., 1.); }
 void main() {
-    vec4 t = texture(tiles, at / TOWN);
-    // The river runs on past the edge of the town. The streets end there.
-    vec2 past = max(-at, at - TOWN);
+    vec4 t = texture(tiles, at / region.xy);
+    // The river runs on past the edge of the last town. The streets end there.
+    vec2 past = max(-at, at - region.xy);
     float town = max(past.x, past.y) > 0. ? 0. : 1.;
     vec3 c = ground.rgb;
     c = mix(c, lot.rgb, inside(t.a) * town);

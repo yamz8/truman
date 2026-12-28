@@ -32,7 +32,7 @@ A town in a browser tab whose people live their own days. Blood simulates it, pl
 - `web/words.js`, `web/look.js`, `web/panel.js`, `web/ways.js`: names, faces, the sentences about what somebody does, the panel, and the way they will walk. The sentences repeat rules of `people_choices.blood` and `people_needs.blood`; change them together.
 - `web/tools.js`, `web/changes.js`, `web/pulse.js`: the tools in the hand and what they would do, making a change and telling about it (and writing it in the link), and the numbers of how the town is doing.
 - Only `web/city.js` touches the module. The rest reads its arrays and never writes them.
-- `app/`: the Omarchy app, in C++ and Qt Quick, with its own `bin/build` and `bin/test`. `src/city.cpp` owns the arrays and is the only file that runs the town, `src/backend.cpp` runs the town and measures it, and `src/townview.cpp` with `src/shaders/` draws it. `theme` and `translator` are the shared files of every Omarchy app: leave them as they are. Load the `omarchy-make-app` skill before changing it. Offscreen pictures of it need `DISPLAY` set.
+- `app/`: the Omarchy app, in C++ and Qt Quick, with its own `bin/build` and `bin/test`. `src/city.cpp` owns the arrays of one town and is the only file that runs it, `src/region.cpp` runs several on threads of their own and joins their rivers, `src/backend.cpp` paces them by the frame without ever waiting for them and measures them, and `src/townview.cpp` with `src/shaders/` draws it. `theme` and `translator` are the shared files of every Omarchy app: leave them as they are. Load the `omarchy-make-app` skill before changing it. Offscreen pictures of it need `DISPLAY` set.
 
 ## Rules
 

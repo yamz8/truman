@@ -7,13 +7,13 @@
 
 #include "backend.h"
 
-// The town seen from above, drawn by the graphics chip in the theme's colors.
+// The towns seen from above, drawn by the graphics chip in the theme's colors.
 class TownView : public QQuickRhiItem {
     Q_OBJECT
     Q_PROPERTY(Backend *backend READ backend WRITE setBackend NOTIFY backendChanged)
     // Everything in it is a color of the theme.
     Q_PROPERTY(QVariantMap colors READ colors WRITE setColors NOTIFY colorsChanged)
-    // 1 shows the whole town.
+    // 1 shows everything.
     Q_PROPERTY(double zoom READ zoom NOTIFY viewChanged)
 
 public:
@@ -44,6 +44,7 @@ protected:
     void geometryChange(const QRectF &now, const QRectF &before) override;
 
 private:
+    QSize region() const;
     double tilesPerPixel() const;
     void settle();
 

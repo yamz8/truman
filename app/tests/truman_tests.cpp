@@ -186,38 +186,115 @@ private slots:
     void showsEverybodyWhoIsOut() {
         City city("truman", 2000);
         city.run(4800);
+        std::vector<City::Dot> dots;
+        city.gather(dots, 0, 0);
         city.run(1);
-        city.gather();
+        city.gather(dots, 0, 0);
         QVERIFY(city.walking() > 100);
         // Those in a park are shown as well.
-        QVERIFY(int(city.dots().size()) >= city.walking());
-        for (const City::Dot &dot : city.dots()) {
+        QVERIFY(int(dots.size()) >= city.walking());
+        for (const City::Dot &dot : dots) {
             QVERIFY(dot.toX > -1 && dot.toX < City::Width + 1 && dot.toY > -1 && dot.toY < City::Height + 1);
             // Nobody jumps: a tick is a small step.
             QVERIFY(std::abs(dot.toX - dot.fromX) < 2 && std::abs(dot.toY - dot.fromY) < 2);
         }
     }
 
-    void backendRunsOnlyWhenItShould() {
-        Backend backend(500, 600);
-        QTRY_VERIFY(backend.ready());
-        const int start = backend.city()->tick();
-        QCOMPARE(start, 601);
-        backend.advance(.05);
-        QCOMPARE(backend.city()->tick(), start + 3);
-        // A long gap doesn't have to be caught up with.
-        backend.advance(60);
-        QCOMPARE(backend.city()->tick(), start + 9);
-        backend.togglePaused();
-        backend.advance(.05);
-        QCOMPARE(backend.city()->tick(), start + 9);
+    void townsRunTheSameTogetherAsAlone() {
+        // Four threads or one, and in whatever order they come to it.
+        Region region(2, 2, 400);
+        for (const int ticks : {1, 700, 16, 1300}) {
+            region.start(ticks);
+            QTRY_VERIFY(!region.busy());
+            const auto picture = region.collect();
+            QVERIFY(picture);
+            QCOMPARE(picture->ticks, ticks);
+            QCOMPARE(int(picture->dots.size()), 4);
+            QVERIFY(!region.collect());
+        }
+        City first("truman", 400);
+        first.run(2017);
+        QCOMPARE(region.towns()[0]->checksum(), first.checksum());
+        QSet<uint32_t> all;
+        for (const auto &town : region.towns()) {
+            QCOMPARE(town->tick(), 2017);
+            all << town->checksum();
+        }
+        QCOMPARE(int(all.size()), 4);
     }
 
-    void leavingDoesNotWaitForTheTown() {
+    void oneRiverRunsThroughARowOfTowns() {
+        Region region(3, 1, 10);
+        region.start(1);
+        QTRY_VERIFY(!region.busy());
+        QVERIFY(region.collect());
+        const QSize size = region.size();
+        QCOMPARE(size, QSize(3 * City::Width + 2 * Region::Across, City::Height));
+        for (int x = 0; x < size.width(); ++x) {
+            int wet = 0;
+            for (int y = 0; y < size.height(); ++y)
+                wet += uint8_t(region.ground()[(y * size.width() + x) * 4]) > 127;
+            QVERIFY2(wet >= 3 && wet < 40, qPrintable(QString("%1 tiles of water at %2").arg(wet).arg(x)));
+        }
+    }
+
+    void backendLivesAtItsSpeed() {
+        Backend backend(0);
+        const auto until = [&](auto done) {
+            QElapsedTimer clock;
+            clock.start();
+            while (!done() && clock.elapsed() < 20000) {
+                backend.advance(1 / 60.);
+                QTest::qWait(1);
+            }
+            return done();
+        };
+        QVERIFY(until([&] { return backend.ready() && !backend.hurrying(); }));
+        QCOMPARE(backend.picture()->tick, int(Backend::Morning));
+        const auto lived = [&](double seconds, int frames) {
+            const int before = backend.picture()->tick;
+            for (int i = 0; i < frames; ++i) {
+                backend.advance(seconds);
+                QTest::qWait(3);
+            }
+            return backend.picture()->tick - before;
+        };
+        lived(1 / 60., 5);
+        const int one = lived(1 / 60., 60);
+        QVERIFY2(one >= 57 && one <= 62, qPrintable(QString::number(one)));
+        backend.setSpeed(16);
+        const int sixteen = lived(1 / 60., 60);
+        QVERIFY2(sixteen >= 900 && sixteen <= 980, qPrintable(QString::number(sixteen)));
+        QVERIFY(backend.part() >= 0 && backend.part() <= 1);
+
+        backend.togglePaused();
+        QCOMPARE(lived(1 / 60., 10), 0);
+        // Other towns are for looking at, so choosing them goes on.
+        backend.setChoice(1);
+        QVERIFY(!backend.paused());
+        QVERIFY(until([&] { return backend.people() == 10000; }));
+        QVERIFY(backend.hurrying());
+    }
+
+    void aBusyComputerRunsMoreTicksAtOnce() {
+        // With time to spare every tick is shown on its own.
+        QCOMPARE(Backend::ticksAtOnce(1, .2, .3), 1);
+        QCOMPARE(Backend::ticksAtOnce(16, .01, .3), 16);
+        // Two ticks and one list fit in two frames where one of each doesn't fit in one.
+        QCOMPARE(Backend::ticksAtOnce(1, .5, .6), 2);
+        QCOMPARE(Backend::ticksAtOnce(1, .6, .55), 3);
+        // Nothing helps when Blood alone takes longer than there is.
+        QCOMPARE(Backend::ticksAtOnce(1, 2, .1), 4);
+    }
+
+    void changingOnesMindNeverWaits() {
+        Backend backend(0);
         QElapsedTimer clock;
         clock.start();
-        { Backend backend(20000, 100000); }
-        QVERIFY(clock.elapsed() < 2000);
+        for (const int choice : {2, 1, 3, 2, 1})
+            backend.setChoice(choice);
+        QVERIFY2(clock.elapsed() < 100, qPrintable(QString::number(clock.elapsed())));
+        QTRY_VERIFY_WITH_TIMEOUT((backend.advance(.016), backend.people() == 10000), 20000);
     }
 
     void viewStaysOnTheTown() {
@@ -430,7 +507,7 @@ private slots:
         Translator translator(dir.path() + "/language");
         QCoreApplication::installTranslator(&translator);
         Theme theme(dir.path());
-        Backend backend(1000);
+        Backend backend(0);
 
         QQmlApplicationEngine engine;
         QStringList warnings;
@@ -451,7 +528,7 @@ private slots:
 
         QTRY_VERIFY(backend.ready());
         QCOMPARE(item(window->contentItem(), "people")->property("text").toString(), QString("1,000 people"));
-        QCOMPARE(item(window->contentItem(), "clock")->property("text").toString(), QString("Monday 07:50"));
+        QVERIFY(item(window->contentItem(), "clock")->property("text").toString().startsWith("Monday 0"));
         QTest::keyClick(window, Qt::Key_Space);
         QVERIFY(backend.paused());
         QTest::keyClick(window, Qt::Key_Space);
@@ -463,6 +540,15 @@ private slots:
         QCOMPARE(town->zoom(), 1.5);
         QTest::keyClick(window, Qt::Key_0);
         QCOMPARE(town->zoom(), 1.);
+
+        QTest::keyClick(window, Qt::Key_3);
+        QCOMPARE(backend.speed(), 16);
+        auto *slow = item(window->contentItem(), "speed4");
+        QTest::mouseClick(window, Qt::LeftButton, {}, slow->mapToScene(QPointF(slow->width() / 2, slow->height() / 2)).toPoint());
+        QCOMPARE(backend.speed(), 4);
+        QTest::keyClick(window, Qt::Key_Up);
+        QCOMPARE(backend.choice(), 1);
+        QTRY_COMPARE_WITH_TIMEOUT(item(window->contentItem(), "people")->property("text").toString(), QString("10,000 people"), 20000);
 
         auto *help = window->findChild<QObject *>("help");
         QTest::keyClick(window, '?');

@@ -4,6 +4,7 @@
 #include <QQuickWindow>
 #include <QtQml>
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <rhi/qrhi.h>
 
@@ -12,13 +13,9 @@ namespace {
 // Laid out as in shaders/frame.glsl.
 struct Frame {
     float toScreen[16];
-    float seen[4], look[4];
+    float seen[4], look[4], region[4];
     float ground[4], lot[4], street[4], water[4], park[4], leaf[4], lamp[4];
     float kinds[6][4], doing[7][4];
-};
-
-struct Lot {
-    float x, y, w, h, kind, height, inside, number;
 };
 
 QColor blend(const QColor &a, const QColor &b, double t) {
@@ -44,37 +41,6 @@ float nightAt(int minute) {
     return std::min(1.f, float(minute - 1090) / 170);
 }
 
-// How much of each tile is water, street, park and lot, as the ground shader reads it.
-QByteArray pictureOf(const std::vector<uint8_t> &tiles) {
-    // Grass, street, bridge, water, lot and park, as types.blood numbers them.
-    std::vector<float> water(tiles.size());
-    for (size_t i = 0; i < tiles.size(); ++i)
-        water[i] = tiles[i] == 2 || tiles[i] == 3 ? 1 : 0;
-    // The river is laid in whole tiles. Averaged with its neighbours, its bank runs smoothly between them.
-    for (int times = 0; times < 3; ++times) {
-        const std::vector<float> from = water;
-        for (int y = 0; y < City::Height; ++y) {
-            for (int x = 0; x < City::Width; ++x) {
-                float sum = 0;
-                for (int dy = -1; dy <= 1; ++dy)
-                    for (int dx = -1; dx <= 1; ++dx)
-                        sum += from[size_t(std::clamp(y + dy, 0, City::Height - 1) * City::Width
-                                           + std::clamp(x + dx, 0, City::Width - 1))];
-                water[size_t(y * City::Width + x)] = sum / 9;
-            }
-        }
-    }
-    QByteArray picture(qsizetype(tiles.size() * 4), 0);
-    for (size_t i = 0; i < tiles.size(); ++i) {
-        char *to = picture.data() + i * 4;
-        to[0] = char(uint8_t(water[i] * 255));
-        to[1] = tiles[i] == 1 || tiles[i] == 2 ? char(255) : 0;
-        to[2] = tiles[i] == 5 ? char(255) : 0;
-        to[3] = tiles[i] == 4 ? char(255) : 0;
-    }
-    return picture;
-}
-
 class Renderer : public QQuickRhiItemRenderer {
 protected:
     void initialize(QRhiCommandBuffer *) override;
@@ -84,15 +50,16 @@ protected:
 private:
     enum Layer { Ground, Buildings, People };
     std::unique_ptr<QRhiGraphicsPipeline> pipeline(Layer layer);
-    // Makes the buffer longer when it is too short for `bytes`.
+    // Makes the buffer anew when it is too short for `bytes`, or far too long.
     void fit(std::unique_ptr<QRhiBuffer> &buffer, quint32 bytes);
 
     Frame m_frame{};
-    std::vector<Lot> m_lots;
-    std::vector<City::Dot> m_dots;
-    QByteArray m_tiles;
-    bool m_tilesNew = false, m_movedOn = false;
-    int m_tick = -1;
+    std::shared_ptr<const Region::Picture> m_picture;
+    std::shared_ptr<const Region::Picture> m_lotsFrom;
+    QByteArray m_ground;
+    QSize m_size;
+    bool m_groundNew = false, m_lotsNew = false, m_dotsNew = false;
+    quint32 m_dots = 0;
 
     QRhi *m_rhi = nullptr;
     std::unique_ptr<QRhiBuffer> m_frameBuffer, m_lotBuffer, m_dotBuffer;
@@ -114,7 +81,7 @@ std::unique_ptr<QRhiGraphicsPipeline> Renderer::pipeline(Layer layer) {
                            {QRhiShaderStage::Fragment, shader(QString(names[layer]) + ".frag")}});
     QRhiVertexInputLayout input;
     if (layer == Buildings) {
-        input.setBindings({{sizeof(Lot), QRhiVertexInputBinding::PerInstance}});
+        input.setBindings({{sizeof(Region::Lot), QRhiVertexInputBinding::PerInstance}});
         input.setAttributes({{0, 0, QRhiVertexInputAttribute::Float4, 0}, {0, 1, QRhiVertexInputAttribute::Float4, 16}});
     } else if (layer == People) {
         input.setBindings({{sizeof(City::Dot), QRhiVertexInputBinding::PerInstance}});
@@ -142,7 +109,7 @@ void Renderer::initialize(QRhiCommandBuffer *) {
     m_dotBuffer.reset();
     m_frameBuffer.reset(m_rhi->newBuffer(QRhiBuffer::Dynamic, QRhiBuffer::UniformBuffer, sizeof(Frame)));
     m_frameBuffer->create();
-    m_tileTexture.reset(m_rhi->newTexture(QRhiTexture::RGBA8, {City::Width, City::Height}));
+    m_tileTexture.reset(m_rhi->newTexture(QRhiTexture::RGBA8, {1, 1}));
     m_tileTexture->create();
     m_sampler.reset(m_rhi->newSampler(QRhiSampler::Linear, QRhiSampler::Linear, QRhiSampler::None,
                                       QRhiSampler::ClampToEdge, QRhiSampler::ClampToEdge));
@@ -155,13 +122,13 @@ void Renderer::initialize(QRhiCommandBuffer *) {
     m_bindings->create();
     for (const Layer layer : {Ground, Buildings, People})
         m_pipelines[layer] = pipeline(layer);
-    m_tilesNew = m_movedOn = true;
+    m_groundNew = m_lotsNew = m_dotsNew = true;
 }
 
 // The GUI thread waits while this runs, so the town can be read.
 void Renderer::synchronize(QQuickRhiItem *item) {
     auto *view = static_cast<TownView *>(item);
-    const City *city = view->backend() ? view->backend()->city() : nullptr;
+    const Region *region = view->backend() ? view->backend()->region() : nullptr;
     const QRectF seen = view->seen();
     QMatrix4x4 toScreen = rhi()->clipSpaceCorrMatrix();
     toScreen.ortho(float(seen.left()), float(seen.right()), float(seen.bottom()), float(seen.top()), -1, 1);
@@ -189,34 +156,35 @@ void Renderer::synchronize(QQuickRhiItem *item) {
     const float pixel = float(seen.width() / std::max(1, renderTarget() ? renderTarget()->pixelSize().width() : 1));
     const float ratio = float(view->window() ? view->window()->effectiveDevicePixelRatio() : 1);
     m_frame.look[0] = pixel;
-    // Never too small to see, and close by about as wide as somebody would be.
-    m_frame.look[3] = std::max(.07f, 1.35f * ratio * pixel);
-    if (!city)
+    // Never too small to see, though smaller from far off, where a million would hide the streets.
+    const float least = std::clamp(1.35f * std::sqrt(.13f / pixel), .75f, 1.35f);
+    m_frame.look[3] = std::max(.07f, least * ratio * pixel);
+    if (!region || !view->backend()->ready())
         return;
-    const int run = std::max(1, city->lastRun());
-    m_frame.look[1] = float((run - 1 + view->backend()->part()) / run);
+    m_frame.look[1] = float(view->backend()->part());
     m_frame.look[2] = nightAt(view->backend()->minute());
 
-    if (m_tiles.isEmpty()) {
-        m_tiles = pictureOf(city->tiles());
-        m_tilesNew = true;
+    // Holding on to the old picture, its address can't be that of a new one.
+    if (region->ground().constData() != m_ground.constData()) {
+        m_ground = region->ground();
+        m_size = region->size();
+        m_frame.region[0] = float(m_size.width());
+        m_frame.region[1] = float(m_size.height());
+        m_groundNew = true;
     }
-    if (city->tick() != m_tick) {
-        m_tick = city->tick();
-        m_dots = city->dots();
-        m_lots.clear();
-        for (size_t i = 0; i < city->buildings().size(); ++i) {
-            const truman_Building &b = city->buildings()[i];
-            if (b.kind != City::Gone)
-                m_lots.push_back({float(b.x), float(b.y), float(b.w), float(b.h), float(b.kind), float(b.height),
-                                  float(b.inside), float(i % 997)});
-        }
-        m_movedOn = true;
+    if (auto picture = view->backend()->picture(); picture != m_picture) {
+        m_picture = std::move(picture);
+        m_dotsNew = true;
+    }
+    // A picture may come and go between two frames, and only some have the buildings in them.
+    if (const auto &lots = view->backend()->lots(); lots != m_lotsFrom) {
+        m_lotsFrom = lots;
+        m_lotsNew = true;
     }
 }
 
 void Renderer::fit(std::unique_ptr<QRhiBuffer> &buffer, quint32 bytes) {
-    if (buffer && buffer->size() >= bytes)
+    if (buffer && buffer->size() >= bytes && buffer->size() / 8 <= std::max(bytes, 4096u))
         return;
     buffer.reset(m_rhi->newBuffer(QRhiBuffer::Dynamic, QRhiBuffer::VertexBuffer, std::max(bytes * 3 / 2, 4096u)));
     buffer->create();
@@ -225,25 +193,40 @@ void Renderer::fit(std::unique_ptr<QRhiBuffer> &buffer, quint32 bytes) {
 void Renderer::render(QRhiCommandBuffer *cb) {
     QRhiResourceUpdateBatch *updates = m_rhi->nextResourceUpdateBatch();
     updates->updateDynamicBuffer(m_frameBuffer.get(), 0, sizeof(Frame), &m_frame);
-    if (m_tilesNew && !m_tiles.isEmpty()) {
-        QRhiTextureSubresourceUploadDescription picture(m_tiles);
+    if (m_groundNew && !m_ground.isEmpty()) {
+        if (m_tileTexture->pixelSize() != m_size) {
+            m_tileTexture->setPixelSize(m_size);
+            m_tileTexture->create();
+        }
+        QRhiTextureSubresourceUploadDescription picture(m_ground);
         updates->uploadTexture(m_tileTexture.get(), QRhiTextureUploadEntry(0, 0, picture));
-        m_tilesNew = false;
+        m_groundNew = false;
     }
-    if (m_movedOn) {
-        const quint32 lots = quint32(m_lots.size() * sizeof(Lot)), dots = quint32(m_dots.size() * sizeof(City::Dot));
-        fit(m_lotBuffer, lots);
-        fit(m_dotBuffer, dots);
-        if (lots)
-            updates->updateDynamicBuffer(m_lotBuffer.get(), 0, lots, m_lots.data());
-        if (dots)
-            updates->updateDynamicBuffer(m_dotBuffer.get(), 0, dots, m_dots.data());
-        m_movedOn = false;
+    if (m_lotsNew && m_lotsFrom) {
+        const quint32 bytes = quint32(m_lotsFrom->lots.size() * sizeof(Region::Lot));
+        fit(m_lotBuffer, bytes);
+        updates->updateDynamicBuffer(m_lotBuffer.get(), 0, bytes, m_lotsFrom->lots.data());
+        m_lotsNew = false;
+    }
+    if (m_dotsNew && m_picture) {
+        m_dots = 0;
+        for (const auto &town : m_picture->dots)
+            m_dots += quint32(town.size());
+        fit(m_dotBuffer, m_dots * quint32(sizeof(City::Dot)));
+        quint32 at = 0;
+        for (const auto &town : m_picture->dots) {
+            const quint32 bytes = quint32(town.size() * sizeof(City::Dot));
+            if (bytes)
+                updates->updateDynamicBuffer(m_dotBuffer.get(), at, bytes, town.data());
+            at += bytes;
+        }
+        m_dotsNew = false;
     }
 
     const QColor back = QColor::fromRgbF(m_frame.ground[0], m_frame.ground[1], m_frame.ground[2]);
     cb->beginPass(renderTarget(), back, {1, 0}, updates);
-    if (!m_tiles.isEmpty()) {
+    if (m_picture && m_lotsFrom) {
+        const quint32 buildings = quint32(m_lotsFrom->lots.size());
         const QSize size = renderTarget()->pixelSize();
         const QRhiViewport viewport(0, 0, float(size.width()), float(size.height()));
         cb->setGraphicsPipeline(m_pipelines[Ground].get());
@@ -257,14 +240,14 @@ void Renderer::render(QRhiCommandBuffer *cb) {
         cb->setShaderResources();
         cb->setVertexInput(0, 1, &lots);
         // Six corners for all the shadows, then six for the buildings themselves.
-        cb->draw(6, quint32(m_lots.size()));
-        cb->draw(6, quint32(m_lots.size()), 6);
+        cb->draw(6, buildings);
+        cb->draw(6, buildings, 6);
 
         cb->setGraphicsPipeline(m_pipelines[People].get());
         cb->setViewport(viewport);
         cb->setShaderResources();
         cb->setVertexInput(0, 1, &dots);
-        cb->draw(6, quint32(m_dots.size()));
+        cb->draw(6, m_dots);
     }
     cb->endPass();
 }
@@ -283,8 +266,10 @@ void TownView::setBackend(Backend *backend) {
     if (m_backend)
         m_backend->disconnect(this);
     m_backend = backend;
-    if (m_backend)
+    if (m_backend) {
         connect(m_backend, &Backend::moved, this, &QQuickItem::update);
+        connect(m_backend, &Backend::peopleChanged, this, &TownView::showAll);
+    }
     emit backendChanged();
     update();
 }
@@ -295,9 +280,13 @@ void TownView::setColors(const QVariantMap &colors) {
     update();
 }
 
+QSize TownView::region() const {
+    return m_backend && m_backend->region() ? m_backend->region()->size() : QSize(City::Width, City::Height);
+}
+
 double TownView::tilesPerPixel() const {
-    // A little of the country shows around the town.
-    const double whole = std::max((City::Width + 4) / std::max(1., width()), (City::Height + 4) / std::max(1., height()));
+    // A little of the country shows around the towns.
+    const double whole = std::max((region().width() + 4) / std::max(1., width()), (region().height() + 4) / std::max(1., height()));
     return whole / m_zoom;
 }
 
@@ -307,20 +296,21 @@ QRectF TownView::seen() const {
 }
 
 void TownView::settle() {
-    // What fits is shown in the middle, and otherwise the view stops at the edge of the town.
+    // What fits is shown in the middle, and otherwise the view stops at the edge of the towns.
     const QSizeF size = seen().size();
     const auto keep = [](double middle, double shown, double town) {
         const double room = std::max(0., (town + 4 - shown) / 2);
         return std::clamp(middle, town / 2 - room, town / 2 + room);
     };
-    m_middle = {keep(m_middle.x(), size.width(), City::Width), keep(m_middle.y(), size.height(), City::Height)};
+    m_middle = {keep(m_middle.x(), size.width(), region().width()), keep(m_middle.y(), size.height(), region().height())};
     emit viewChanged();
     update();
 }
 
 void TownView::zoomBy(double factor, double x, double y) {
     const QPointF from(x - width() / 2, y - height() / 2), under = m_middle + from * tilesPerPixel();
-    m_zoom = std::clamp(m_zoom * factor, 1., 16.);
+    // The closest shows about ten tiles, however many towns there are.
+    m_zoom = std::clamp(m_zoom * factor, 1., region().width() / 10.);
     m_middle = under - from * tilesPerPixel();
     settle();
 }
@@ -332,6 +322,7 @@ void TownView::drag(double dx, double dy) {
 
 void TownView::showAll() {
     m_zoom = 1;
+    m_middle = QPointF(region().width() / 2., region().height() / 2.);
     settle();
 }
 

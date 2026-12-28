@@ -1,90 +1,175 @@
 #include "backend.h"
 
 #include <algorithm>
+#include <cmath>
+#include <malloc.h>
 
 namespace {
-constexpr double TicksPerSecond = 60;
-// After a long gap, such as a window on another workspace, the town goes on from where it was.
-constexpr double LongestFrame = .1;
-constexpr qint64 MeasureEvery = 500;
-} // namespace
 
-Backend::Backend(int people, int opensAt, QObject *parent) : QObject(parent), m_people(people) {
-    m_waker.reset(QThread::create([this, people, opensAt] {
-        blood_thread_enter();
-        auto city = std::make_unique<City>("truman", people);
-        while (city->tick() < opensAt && !m_leaving) {
-            city->run(std::min(100, opensAt - city->tick()));
-            QMetaObject::invokeMethod(this, [this, done = double(city->tick()) / opensAt] {
-                m_progress = done;
-                emit progressChanged();
-            });
-        }
-        // One tick on its own, so that everybody is on their way somewhere.
-        city->run(1);
-        city->gather();
-        m_waking = std::move(city);
-        blood_thread_leave();
-    }));
-    connect(m_waker.get(), &QThread::finished, this, [this] {
-        m_city = std::move(m_waking);
-        m_tickBefore = m_city->tick();
-        m_spentBefore = m_city->spent();
-        emit readyChanged();
-        emit clockChanged();
-        emit moved();
-    });
-    m_waker->start();
+struct Choice {
+    int columns, rows, peopleEach;
+};
+// A town is crowded with 50,000, so more people get more towns.
+constexpr Choice Choices[] = {{1, 1, 1000}, {1, 1, 10000}, {1, 1, 50000}, {2, 2, 50000}, {3, 3, 50000}, {5, 4, 50000}};
+
+constexpr double TicksPerSecond = 60;
+// After a long gap, such as a window on another workspace, the towns go on from where they were.
+constexpr double LongestFrame = .1;
+// How long a run may take while the night hurries by, in nanoseconds: long enough to be quick, and still to be watched.
+constexpr qint64 HurriedRun = 60000000;
+constexpr qint64 MeasureEvery = 500000000;
+
+std::unique_ptr<Region> regionOf(int choice) {
+    const Choice &c = Choices[choice];
+    return std::make_unique<Region>(c.columns, c.rows, c.peopleEach);
 }
 
-Backend::~Backend() {
-    m_leaving = true;
-    m_waker->wait();
+} // namespace
+
+Backend::Backend(int choice, QObject *parent) : QObject(parent), m_coming(regionOf(choice)), m_choice(choice) {
+    m_coming->start(1);
+}
+
+QVariantList Backend::choices() const {
+    QVariantList all;
+    for (const Choice &c : Choices)
+        all << c.columns * c.rows * c.peopleEach;
+    return all;
+}
+
+void Backend::setChoice(int choice) {
+    choice = std::clamp(choice, 0, int(std::size(Choices)) - 1);
+    if (choice == m_choice)
+        return;
+    m_choice = choice;
+    retire(std::move(m_coming));
+    m_coming = regionOf(choice);
+    m_coming->start(1);
+    if (m_paused)
+        togglePaused();
+    emit choiceChanged();
+}
+
+void Backend::setSpeed(int speed) {
+    if (speed == m_speed)
+        return;
+    m_speed = speed;
+    restartMeasuring();
+    emit speedChanged();
 }
 
 void Backend::togglePaused() {
     m_paused = !m_paused;
-    m_window.invalidate();
+    restartMeasuring();
     emit pausedChanged();
 }
 
-void Backend::advance(double seconds) {
-    if (!m_city || m_paused)
-        return;
-    m_owed += std::min(seconds, LongestFrame) * TicksPerSecond;
-    const int ticks = int(m_owed);
-    m_owed -= ticks;
-    if (ticks) {
-        m_city->run(ticks);
-        m_city->gather();
+double Backend::part() const {
+    return m_picture && !hurrying() ? std::clamp(m_shown / m_picture->ticks, 0., 1.) : 1;
+}
+
+// Letting go of towns while they run would keep the window waiting.
+void Backend::retire(std::unique_ptr<Region> region) {
+    if (region)
+        m_retired.push_back(std::move(region));
+}
+
+void Backend::show(std::shared_ptr<const Region::Picture> picture) {
+    const bool hurried = hurrying();
+    m_picture = std::move(picture);
+    if (!m_picture->lots.empty())
+        m_lots = m_picture;
+    m_took += m_picture->took;
+    m_ticks += m_picture->ticks;
+    if (hurried != hurrying()) {
+        restartMeasuring();
+        emit hurryingChanged();
     }
-    emit moved();
     if (minute() != m_shownMinute) {
         m_shownMinute = minute();
         emit clockChanged();
     }
-    measure();
 }
 
-void Backend::measure() {
-    if (!m_window.isValid()) {
-        m_window.start();
-        m_frames = 0;
-        m_tickBefore = m_city->tick();
-        m_spentBefore = m_city->spent();
-        return;
+int Backend::ticksAtOnce(double wanted, double perTick, double listing) {
+    // People go straight through a run, so a long one would take them over the corners.
+    constexpr int Most = 4;
+    // The window and the rest of the desktop need some of the time too.
+    constexpr double Room = .8;
+    const int least = std::max(1, int(std::lround(wanted)));
+    for (int runs = 1; runs < Most; ++runs)
+        if (least * runs * perTick + listing <= runs * Room)
+            return least * runs;
+    return least * Most;
+}
+
+void Backend::advance(double seconds) {
+    // A million people take hundreds of megabytes, which malloc would keep for later.
+    if (std::erase_if(m_retired, [](const auto &region) { return !region->busy(); }))
+        malloc_trim(0);
+    if (m_coming) {
+        // What there was stays on screen until the new towns are built.
+        if (auto first = m_coming->collect()) {
+            m_picture = nullptr;
+            retire(std::move(m_region));
+            m_region = std::move(m_coming);
+            m_shown = 0;
+            show(std::move(first));
+            restartMeasuring();
+            emit peopleChanged();
+            emit hurryingChanged();
+        }
     }
-    ++m_frames;
-    const qint64 passed = m_window.nsecsElapsed();
-    if (passed < MeasureEvery * 1000000)
+    if (!m_region || m_paused)
         return;
-    const double spent = double(m_city->spent() - m_spentBefore);
-    m_stepMs = spent / std::max(1, m_city->tick() - m_tickBefore) / 1e6;
-    m_share = spent / double(passed);
-    m_framesPerSecond = qRound(m_frames * 1e9 / double(passed));
-    m_window.restart();
-    m_frames = 0;
-    m_tickBefore = m_city->tick();
-    m_spentBefore = m_city->spent();
+    const double owed = std::min(seconds, LongestFrame) * TicksPerSecond * m_speed;
+    if (hurrying()) {
+        if (auto next = m_region->collect())
+            show(std::move(next));
+        if (m_region->idle() && hurrying()) {
+            const qint64 perTick = std::max<qint64>(1, m_picture->took / m_picture->ticks);
+            // Never past the morning, and at most a quarter of an hour at a time.
+            m_region->start(int(std::clamp<qint64>(HurriedRun / perTick, 1, std::min(150, Morning - m_picture->tick))));
+        }
+        // Nobody has to walk through what went by at once.
+        m_shown = m_picture->ticks;
+    } else {
+        m_shown += owed;
+        if (m_shown >= m_picture->ticks) {
+            const int before = m_picture->ticks;
+            if (auto next = m_region->collect()) {
+                m_shown -= before;
+                show(std::move(next));
+            }
+            // Time that couldn't be lived in time is let go, rather than caught up with later.
+            m_shown = std::min(m_shown, double(m_picture->ticks));
+        }
+    }
+    if (!hurrying() && m_region->idle()) {
+        const double frame = std::clamp(seconds, .001, LongestFrame) * 1e9;
+        m_region->start(ticksAtOnce(owed, double(m_picture->took) / m_picture->ticks / frame, double(m_picture->listing) / frame));
+    }
+    emit moved();
+    measure(owed);
+}
+
+void Backend::restartMeasuring() {
+    m_window.start();
+    m_frames = m_ticks = 0;
+    m_took = 0;
+    m_owed = 0;
+}
+
+void Backend::measure(double owed) {
+    ++m_frames;
+    m_owed += owed;
+    const qint64 passed = m_window.nsecsElapsed();
+    if (passed < MeasureEvery)
+        return;
+    m_stepMs = double(m_took) / std::max(1, m_ticks) / 1e6;
+    m_share = std::min(1., double(m_took) / double(passed));
+    m_pace = std::min(1., m_ticks / std::max(1., m_owed));
+    m_framesPerSecond = int(std::lround(m_frames * 1e9 / double(passed)));
+    restartMeasuring();
     emit measured();
 }
