@@ -42,9 +42,9 @@ ApplicationWindow {
     Shortcut { sequence: "2"; onActivated: backend.speed = 4 }
     Shortcut { sequence: "3"; onActivated: backend.speed = 16 }
 
-    // Comes with every frame the window shows, and stops while nobody can see it.
+    // Even when paused, collect the new towns and release the old ones.
     FrameAnimation {
-        running: !backend.paused && win.visible
+        running: win.visible && (!backend.paused || backend.changing)
         onTriggered: backend.advance(frameTime)
     }
 

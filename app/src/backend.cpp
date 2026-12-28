@@ -8,6 +8,7 @@ namespace {
 
 struct Choice {
     int columns, rows, peopleEach;
+    int people() const { return columns * rows * peopleEach; }
 };
 // A town is crowded with 50,000, so more people get more towns.
 constexpr Choice Choices[] = {{1, 1, 1000}, {1, 1, 10000}, {1, 1, 50000}, {2, 2, 50000}, {3, 3, 50000}, {5, 4, 50000}};
@@ -33,7 +34,7 @@ Backend::Backend(int choice, QObject *parent) : QObject(parent), m_coming(region
 QVariantList Backend::choices() const {
     QVariantList all;
     for (const Choice &c : Choices)
-        all << c.columns * c.rows * c.peopleEach;
+        all << c.people();
     return all;
 }
 
@@ -41,13 +42,17 @@ void Backend::setChoice(int choice) {
     choice = std::clamp(choice, 0, int(std::size(Choices)) - 1);
     if (choice == m_choice)
         return;
+    const bool wasChanging = changing();
     m_choice = choice;
-    retire(std::move(m_coming));
-    m_coming = regionOf(choice);
-    m_coming->start(1);
     if (m_paused)
         togglePaused();
     emit choiceChanged();
+    if (wasChanging != changing())
+        emit changingChanged();
+}
+
+bool Backend::changing() const {
+    return m_coming || m_retired || people() != Choices[m_choice].people();
 }
 
 void Backend::setSpeed(int speed) {
@@ -66,12 +71,6 @@ void Backend::togglePaused() {
 
 double Backend::part() const {
     return m_picture && !hurrying() ? std::clamp(m_shown / m_picture->ticks, 0., 1.) : 1;
-}
-
-// Letting go of towns while they run would keep the window waiting.
-void Backend::retire(std::unique_ptr<Region> region) {
-    if (region)
-        m_retired.push_back(std::move(region));
 }
 
 void Backend::show(std::shared_ptr<const Region::Picture> picture) {
@@ -96,30 +95,43 @@ int Backend::ticksAtOnce(double wanted, double perTick, double listing) {
     constexpr int Most = 4;
     // The window and the rest of the desktop need some of the time too.
     constexpr double Room = .8;
-    const int least = std::max(1, int(std::lround(wanted)));
-    for (int runs = 1; runs < Most; ++runs)
-        if (least * runs * perTick + listing <= runs * Room)
-            return least * runs;
-    return least * Most;
+    for (int frames = 1;; ++frames) {
+        // The window can show part of a tick, but cannot collect more than one run per frame.
+        const int ticks = std::max(1, int(std::ceil(wanted * frames)));
+        if (frames == Most || ticks * perTick + listing <= frames * Room)
+            return ticks;
+    }
 }
 
 void Backend::advance(double seconds) {
-    // A million people take hundreds of megabytes, which malloc would keep for later.
-    if (std::erase_if(m_retired, [](const auto &region) { return !region->busy(); }))
+    // A million people take hundreds of megabytes. Let the last run finish before starting
+    // another build, and build only the last population the player asked for.
+    const bool wasChanging = changing();
+    const int wanted = Choices[m_choice].people();
+    if (m_coming && m_coming->people() != wanted)
+        m_retired = std::move(m_coming);
+    if (m_retired && !m_retired->busy()) {
+        m_retired.reset();
         malloc_trim(0);
+    }
+    if (!m_retired && !m_coming && people() != wanted) {
+        m_coming = regionOf(m_choice);
+        m_coming->start(1);
+    }
     if (m_coming) {
         // What there was stays on screen until the new towns are built.
         if (auto first = m_coming->collect()) {
-            m_picture = nullptr;
-            retire(std::move(m_region));
+            m_retired = std::move(m_region);
             m_region = std::move(m_coming);
             m_shown = 0;
+            m_shownMinute = -1;
             show(std::move(first));
             restartMeasuring();
             emit peopleChanged();
-            emit hurryingChanged();
         }
     }
+    if (wasChanging && !changing())
+        emit changingChanged();
     if (!m_region || m_paused)
         return;
     const double owed = std::min(seconds, LongestFrame) * TicksPerSecond * m_speed;

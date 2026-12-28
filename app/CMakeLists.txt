@@ -38,8 +38,8 @@ target_link_libraries(truman_core PUBLIC
 target_compile_options(truman_core PUBLIC -Wall -Wextra)
 
 file(GLOB shaders RELATIVE ${CMAKE_SOURCE_DIR} CONFIGURE_DEPENDS src/shaders/*.vert src/shaders/*.frag)
+qt_add_shaders(truman_core truman_shaders PREFIX / BASE src FILES ${shaders})
 add_executable(truman src/main.cpp src/resources.qrc)
-qt_add_shaders(truman truman_shaders PREFIX / BASE src FILES ${shaders})
 target_link_libraries(truman PRIVATE truman_core)
 
 # The tests load the real Main.qml, so they carry the resources too.
