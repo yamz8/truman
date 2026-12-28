@@ -2,6 +2,8 @@
 
 A little town in a browser tab where everybody has a life of their own.
 
+**[Visit the town](https://truman.yamz8.com)**
+
 ![The town at the morning rush hour, with thousands of people on their way to work and school](pictures/morning.webp)
 
 Every dot is a person. They have a home, a family, a friend, and a job or a school, and they decide for themselves what to do next: eat when they're hungry, shop when the cupboard is empty, go to the park, visit each other, and sleep. Nothing is scripted. The rush hour is there because thousands of people want to be somewhere at nine.
