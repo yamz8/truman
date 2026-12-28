@@ -15,5 +15,6 @@ if [[ -z ${BLOOD_WASM_LD:-} ]] && ! command -v wasm-ld >/dev/null; then
   export BLOOD_WASM_LD
 fi
 
-blood build truman.web.run --emit cdylib --target wasm32-unknown-unknown -o web/city.wasm
+# Optimizing the whole program together makes a tick faster and the file smaller.
+blood build truman.web.run --emit cdylib --target wasm32-unknown-unknown --lto full -o web/city.wasm
 ls -l web/city.wasm
