@@ -191,6 +191,7 @@ export default async (page, [base = "http://127.0.0.1:8361/", directory]) => {
   await wait('document.getElementById("problem").open')
   assert.equal(await hash(), invalid)
   assert.match(await get("#reason"), /change 2/)
+  assert.equal(await get("#recover", "hidden"), true)
   await press("#return")
   await wait('location.hash.startsWith("#v=1")')
   assert.equal(readLink(await hash()).plan.length, 1)
@@ -201,6 +202,26 @@ export default async (page, [base = "http://127.0.0.1:8361/", directory]) => {
   assert.equal(readLink(await hash()).speed, 0)
   await press('[data-speed="0"]')
   assert.equal(readLink(await hash()).speed, 4)
+
+  // A failure before the last 60 edits leaves no snapshots. Rebuild just the part that worked.
+  const damaged = "#code=truman&changes=c0_5.c0_7" + ".o0.c0".repeat(31) + "&skip=100"
+  await page.open(base + damaged, 300)
+  await wait('document.getElementById("problem").open')
+  assert.equal(await hash(), damaged)
+  assert.equal(await get("#undo", "ariaDisabled"), "true")
+  assert.equal(await get("#recover", "hidden"), false)
+  await shot("recovery")
+  await press("#replay-valid")
+  await ready()
+  const recovered = readLink(await hash())
+  assert.equal(recovered.speed, 0)
+  assert.equal(recovered.skip, 12)
+  assert.deepEqual(recovered.plan, [{ time: 5, change: ["close", 0] }])
+  assert.equal(await get("#undo", "ariaDisabled"), "false")
+  await press("#undo")
+  assert.equal(readLink(await hash()).skip, 5)
+  assert.equal(readLink(await hash()).plan.length, 0)
+  console.log("An interrupted long replay can recover Undo for its valid changes")
 
   // This is a full evening at 50,000 residents, so it can take a minute on slower computers.
   if (process.env.TRUMAN_LARGE === "1") {

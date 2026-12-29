@@ -70,7 +70,9 @@ Trees blossom in spring and turn gold in autumn. Snow settles on roofs and trees
 
 The latest named save can reopen quickly in the same tab. If you reload the page, open an older save or run out of room for a copy, the town plays through its history again.
 
-The current rules use version 1. Opening an older unversioned link applies today's simulation rules, so some lives may unfold differently. A long replay shows its progress and keeps every edit at its original tick. If an edit fails, you can keep the original replay and continue from the last valid state. A town supports 10,000 changes. Export a replay for histories too long for your messaging app.
+The current rules use version 1. Opening an older unversioned link applies today's simulation rules, so some lives may unfold differently. A long replay shows its progress and keeps every edit at its original tick. A town supports 10,000 changes. Export a replay for histories too long for your messaging app.
+
+If an edit fails, you can save the original replay and continue from the last valid state. When recent edits are missing from Undo, **Replay with Undo** plays through the changes that worked to restore that history.
 
 | Key | Action |
 | --- | --- |

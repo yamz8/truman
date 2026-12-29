@@ -350,6 +350,8 @@ dialog p, #events, #saves, #favorites { margin: 10px 0; }
 dialog button, dialog input, #archive input { padding: 8px 12px; min-height: 40px; background: transparent; border: 1px solid var(--rule); border-radius: 4px; }
 dialog button:hover, dialog button[aria-pressed=true], #save button, #copy-story { color: var(--white); background: var(--plate); border-color: var(--plate); }
 dialog nav button { flex: 1; border: none; }
+#problem .choices { display: flex; flex-wrap: wrap; gap: 8px; }
+#problem button { padding-inline: 8px; }
 #leave { font-size: 24px; border: none; width: 40px; padding: 0; }
 #save, #saves > div { display: flex; gap: 6px; align-items: center; }
 #save input, #saves button:first-child { flex: 1; min-width: 0; }

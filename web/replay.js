@@ -50,14 +50,17 @@ export function writeLink(city, picked, speed = 1, stats = false, edition = null
   return `#${params}`
 }
 
+// Undoing an edit or interrupting a long replay can leave fewer snapshots than a fresh replay would make.
+export const missingUndo = ({ city, history, most }) => history.length !== Math.min(city.changes.length, most)
+
 // A named save always has a complete link on disk. Keep one exact copy in this tab for quick
 // return visits. Count the arrays held by undo too, since they otherwise disappear on changing towns.
 export class RecentSave {
   #saved
-  keep(hash, { city, words, history, most }) {
+  keep(hash, tools) {
     this.#saved = null
-    // After undo, a full replay might recover earlier edits that fell out of the undo history.
-    if (history.length !== Math.min(city.changes.length, most)) return
+    if (missingUndo(tools)) return
+    const { city, words, history } = tools
     // All snapshots of this population reserve the same amount of space for simulation arrays.
     if (city.snapshotBytes * (history.length + 1) > 64 * 1024 * 1024) return
     try {

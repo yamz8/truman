@@ -7,7 +7,7 @@ import { recall } from "./diary.js"
 import { Painter, Sharpness } from "./draw.js"
 import { daySky, lightAt } from "./light.js"
 import { DOING, hex, portrait } from "./look.js"
-import { readLink, writeLink, Replay } from "./replay.js"
+import { missingUndo, readLink, writeLink, Replay } from "./replay.js"
 import { Book, download, expand } from "./book.js"
 import { affectedBy, beforeChange, schedule, Sounds, StreetView, weather } from "./living.js"
 import { News } from "./news.js"
@@ -129,9 +129,10 @@ function build(until = 3900, plan = [], target = {}) {
   layout(true)
 }
 
-function problem(error, original) {
-  $("reason").textContent = error.message + " You can keep the original replay before continuing with the town on screen."
+function problem(error, original, recover = false) {
+  $("reason").textContent = error.message + " You can save the original replay before continuing."
   $("original").onclick = () => download(original)
+  $("recover").hidden = !recover
   $("problem").showModal()
 }
 
@@ -143,7 +144,7 @@ function catchUp(ms, show) {
   } catch (error) {
     ahead = null
     setSpeed(0)
-    problem(error, landing.original || location.hash)
+    problem(error, landing.original || location.hash, missingUndo(tools))
     landing = {}
   }
   $("progress").value = city.tick
@@ -639,6 +640,11 @@ function listen() {
 
   $("problem").onclose = () => link()
   $("return").onclick = () => $("problem").close()
+  $("replay-valid").onclick = () => {
+    // The address bar still holds the broken link. Only the town knows which changes worked.
+    $("problem").close()
+    open(currentLink())
+  }
   $("stop").onclick = () => {
     if (!ahead) return
     if (ahead.plan.length) {
