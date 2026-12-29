@@ -124,7 +124,6 @@ body:has(#screening[open]) > :not(#map, #street-view, #screening) { visibility: 
   .witness .face { width: 32px; height: 32px; }
 }
 @media (max-width: 370px) {
-  #controls button { padding-inline: 6px; }
   #fork-source { width: auto; }
   #fork-title { font-size: 22px; }
   #comparison #back { font-size: 0; gap: 0; min-width: 40px; }

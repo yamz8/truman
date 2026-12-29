@@ -293,10 +293,10 @@ priv fn join_event(mut people: [Person], mut memories: [Memory], mut events: [Ev
     remember(mut memories, i, Memory { tick, what, place, other })
 }
 
-/// Counts whoever is in a park for the fun of it when a festival begins there.
+/// A shuttle can bring guests to the park before a fair opens. Count them when it begins.
 priv fn open_events(mut people: [Person], mut memories: [Memory], mut events: [Event], tick: i32) {
     for n in 0..events.len() {
-        if events[n].kind != EVENT_FESTIVAL || events[n].starts != tick || events[n].state != NOW { continue }
+        if events[n].starts != tick || events[n].state != NOW || events[n].place < 0 { continue }
         for i in 0..people.len() { if people[i].place == events[n].place && people[i].walking == 0 { join_event(mut people, mut memories, mut events, i, tick) } }
     }
 }

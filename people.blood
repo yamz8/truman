@@ -24,7 +24,6 @@ priv fn step(mut people: [Person], mut memories: [Memory], mut events: [Event], 
     let walking: u32 = 0
     for i in 0..people.len() {
         if people[i].walking == 1 {
-            walking += 1
             let x: i32 = people[i].x
             let y: i32 = people[i].y
             let pace: i32 = travel_pace(mut people[i], streets[people[i].street.to_u64()], tick)
@@ -36,6 +35,7 @@ priv fn step(mut people: [Person], mut memories: [Memory], mut events: [Event], 
         } else if tick >= people[i].until {
             decide(mut people, mut memories, events, i, nodes, mut streets, mut buildings, dist, tick)
         }
+        walking += people[i].walking.to_u32()
     }
     walking
 }

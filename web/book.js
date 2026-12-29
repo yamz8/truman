@@ -25,7 +25,7 @@ export function shorten(hash) {
 }
 
 export function expand(hash) {
-  if (!hash.startsWith("#t") || !hash.includes("/")) return hash
+  if (!/^#t\d+\//.test(hash)) return hash
   const [version, code, count, tick, speed, target, edition, changes, extra] = hash.split("/")
   const invalid = () => { throw new Error("Invalid short link.") }
   const n = value => /^[a-z0-9]+$/.test(value) && value ? parseInt(value, 36) : invalid()

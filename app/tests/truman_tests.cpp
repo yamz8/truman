@@ -12,6 +12,7 @@
 #include <QRegularExpression>
 #include <QTemporaryDir>
 #include <QtTest>
+#include <rhi/qshader.h>
 
 #include "backend.h"
 #include "theme.h"
@@ -287,6 +288,15 @@ private slots:
         QCOMPARE(Backend::ticksAtOnce(1, 2, .1), 4);
     }
 
+    void fractionalFramesCanKeepUp() {
+        // At 45 frames a second one step per frame would lose a quarter of the day.
+        QCOMPARE(Backend::ticksAtOnce(60. / 45, .2, .3), 2);
+        // Four times the speed on a 100 Hz screen needs a third tick some frames.
+        QCOMPARE(Backend::ticksAtOnce(240. / 100, .1, .3), 3);
+        // When listing is expensive, three ticks suffice for two 45 Hz frames.
+        QCOMPARE(Backend::ticksAtOnce(60. / 45, .3, .6), 3);
+    }
+
     void changingOnesMindNeverWaits() {
         Backend backend(0);
         QElapsedTimer clock;
@@ -295,6 +305,17 @@ private slots:
             backend.setChoice(choice);
         QVERIFY2(clock.elapsed() < 100, qPrintable(QString::number(clock.elapsed())));
         QTRY_VERIFY_WITH_TIMEOUT((backend.advance(.016), backend.people() == 10000), 20000);
+    }
+
+    void returningToTheSamePopulationKeepsTheTown() {
+        Backend backend(0);
+        QTRY_VERIFY_WITH_TIMEOUT((backend.advance(.016), backend.ready()), 20000);
+        QSignalSpy replacements(&backend, &Backend::peopleChanged);
+        // Changing one's mind before the next frame should leave the first night underway.
+        backend.setChoice(1);
+        backend.setChoice(0);
+        QTRY_VERIFY_WITH_TIMEOUT((backend.advance(.016), !backend.hurrying()), 20000);
+        QCOMPARE(replacements.size(), 0);
     }
 
     void viewStaysOnTheTown() {
@@ -501,6 +522,17 @@ private slots:
         QVERIFY2(problems.isEmpty(), qPrintable(problems.join('\n')));
     }
 
+    void mapShadersAreBundled() {
+        // Qt's software renderer never asks for the shaders in an offscreen test.
+        for (const auto *layer : {"ground", "building", "person"}) {
+            for (const auto *stage : {"vert", "frag"}) {
+                QFile file(QString(":/shaders/%1.%2.qsb").arg(layer, stage));
+                QVERIFY2(file.open(QIODevice::ReadOnly), qPrintable(file.fileName()));
+                QVERIFY2(QShader::fromSerialized(file.readAll()).isValid(), qPrintable(file.fileName()));
+            }
+        }
+    }
+
     void windowLoadsAndAnswersTheKeyboard() {
         // A temp language and theme, so the test never depends on the desktop's.
         QTemporaryDir dir;
@@ -508,6 +540,8 @@ private slots:
         QCoreApplication::installTranslator(&translator);
         Theme theme(dir.path());
         Backend backend(0);
+        // Pausing before the first frame must still let the finished town reach the window.
+        backend.togglePaused();
 
         QQmlApplicationEngine engine;
         QStringList warnings;
@@ -527,9 +561,9 @@ private slots:
         QVERIFY(QTest::qWaitForWindowActive(window));
 
         QTRY_VERIFY(backend.ready());
+        QCOMPARE(backend.picture()->tick, 1);
         QCOMPARE(item(window->contentItem(), "people")->property("text").toString(), QString("1,000 people"));
         QVERIFY(item(window->contentItem(), "clock")->property("text").toString().startsWith("Monday 0"));
-        QTest::keyClick(window, Qt::Key_Space);
         QVERIFY(backend.paused());
         QTest::keyClick(window, Qt::Key_Space);
         QVERIFY(!backend.paused());
@@ -548,6 +582,8 @@ private slots:
         QCOMPARE(backend.speed(), 4);
         QTest::keyClick(window, Qt::Key_Up);
         QCOMPARE(backend.choice(), 1);
+        QTest::keyClick(window, Qt::Key_Space);
+        QVERIFY(backend.paused());
         QTRY_COMPARE_WITH_TIMEOUT(item(window->contentItem(), "people")->property("text").toString(), QString("10,000 people"), 20000);
 
         auto *help = window->findChild<QObject *>("help");

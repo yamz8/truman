@@ -19,6 +19,7 @@ class Backend : public QObject {
     // Which of them it is, or will be as soon as it has been built.
     Q_PROPERTY(int choice READ choice WRITE setChoice NOTIFY choiceChanged)
     Q_PROPERTY(bool ready READ ready NOTIFY peopleChanged)
+    Q_PROPERTY(bool changing READ changing NOTIFY changingChanged)
     // While the first night goes by as fast as it can.
     Q_PROPERTY(bool hurrying READ hurrying NOTIFY hurryingChanged)
     Q_PROPERTY(bool paused READ paused NOTIFY pausedChanged)
@@ -42,6 +43,7 @@ public:
     int choice() const { return m_choice; }
     void setChoice(int choice);
     bool ready() const { return m_picture != nullptr; }
+    bool changing() const;
     bool hurrying() const { return m_picture && m_picture->tick < Morning; }
     bool paused() const { return m_paused; }
     int speed() const { return m_speed; }
@@ -74,6 +76,7 @@ public:
 signals:
     void peopleChanged();
     void choiceChanged();
+    void changingChanged();
     void hurryingChanged();
     void pausedChanged();
     void speedChanged();
@@ -82,14 +85,13 @@ signals:
     void moved();
 
 private:
-    void retire(std::unique_ptr<Region> region);
     void show(std::shared_ptr<const Region::Picture> picture);
     void measure(double owed);
     void restartMeasuring();
 
-    std::unique_ptr<Region> m_region, m_coming;
-    // Towns nobody looks at any more, until their last run is over.
-    std::vector<std::unique_ptr<Region>> m_retired;
+    std::unique_ptr<Region> m_region;
+    // Beside the towns on screen, at most one set is being built or finishing its last run.
+    std::unique_ptr<Region> m_coming, m_retired;
     std::shared_ptr<const Region::Picture> m_picture, m_lots;
     int m_choice, m_speed = 1, m_shownMinute = -1;
     bool m_paused = false;

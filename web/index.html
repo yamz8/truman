@@ -121,8 +121,14 @@
 <dialog id="problem" aria-labelledby="problem-title">
   <h2 id="problem-title">Couldn’t open this town</h2>
   <p id="reason"></p>
-  <button id="original">Save original replay</button>
-  <button id="return">Continue</button>
+  <div class="choices">
+    <button id="original">Save original replay</button>
+    <button id="return">Continue</button>
+  </div>
+  <div id="recover" hidden>
+    <p>Replay the changes that worked to restore your Undo history.</p>
+    <button id="replay-valid">Replay with Undo</button>
+  </div>
 </dialog>
 <p id="hint" aria-hidden="true" hidden></p>
 <div id="plan" hidden>

@@ -35,8 +35,10 @@ export class Camera {
   resize(width, height, free, jump) {
     const first = this.width === 1
     Object.assign(this, { width, height, free })
-    this.#middleGoal = { x: (free.left + free.right) / 2, y: (free.top + free.bottom) / 2 }
     const w = free.right - free.left, h = free.bottom - free.top
+    // Keep the last view while panels cover the map so the next zoom starts at a finite scale.
+    if (w <= 0 || h <= 0) return
+    this.#middleGoal = { x: (free.left + free.right) / 2, y: (free.top + free.bottom) / 2 }
     this.fitSpan = Math.max((this.turned ? MAP.h : MAP.w) / w, (this.turned ? MAP.w : MAP.h) / h) * 1.02
     if (this.#fitted) this.fit()
     if (first || jump) this.jump()

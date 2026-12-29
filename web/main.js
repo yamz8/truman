@@ -7,7 +7,7 @@ import { recall } from "./diary.js"
 import { Painter, Sharpness } from "./draw.js"
 import { daySky, lightAt } from "./light.js"
 import { DOING, hex, portrait } from "./look.js"
-import { readLink, writeLink, Replay } from "./replay.js"
+import { missingUndo, readLink, writeLink, Replay } from "./replay.js"
 import { Book, download, expand } from "./book.js"
 import { affectedBy, beforeChange, schedule, Sounds, StreetView, weather } from "./living.js"
 import { News } from "./news.js"
@@ -51,6 +51,9 @@ function setSpeed(next) {
   if (speed) before = speed
   speed = next
   for (const b of document.querySelectorAll("[data-speed]")) b.setAttribute("aria-pressed", Number(b.dataset.speed) === speed)
+}
+function pauseOrResume() {
+  setSpeed(speed ? 0 : before)
 }
 
 // Cinema borrows the running town and has a camera of its own. The panel and map stay where we left them.
@@ -126,9 +129,10 @@ function build(until = 3900, plan = [], target = {}) {
   layout(true)
 }
 
-function problem(error, original) {
-  $("reason").textContent = error.message + " You can keep the original replay before continuing with the town on screen."
+function problem(error, original, recover = false) {
+  $("reason").textContent = error.message + " You can save the original replay before continuing."
   $("original").onclick = () => download(original)
+  $("recover").hidden = !recover
   $("problem").showModal()
 }
 
@@ -140,7 +144,7 @@ function catchUp(ms, show) {
   } catch (error) {
     ahead = null
     setSpeed(0)
-    problem(error, landing.original || location.hash)
+    problem(error, landing.original || location.hash, missingUndo(tools))
     landing = {}
   }
   $("progress").value = city.tick
@@ -321,6 +325,7 @@ function layout(jump) {
   plate = document.querySelector("header").getBoundingClientRect()
   // On its side a phone may have a notch on the left, and the clock keeps clear of that already.
   const free = { left: folded() ? Math.max(0, plate.left - 8) : 0, top: narrow() ? plate.bottom : 0, right: width, bottom: dock }
+  if (folded() && !$("plan").hidden) free.bottom = topOf("plan")
   if (!$("panel").hidden) {
     if (narrow()) free.bottom = topOf("panel")
     else free.right = $("panel").getBoundingClientRect().left
@@ -544,7 +549,7 @@ function listen() {
   screen.oncancel = leaveCinema
   screen.onpointermove = screen.onpointerdown = screen.onfocusin = showCredits
   $("next-shot").onclick = () => cinema.next()
-  $("film-play").onclick = () => { setSpeed(speed ? 0 : before); link() }
+  $("film-play").onclick = () => { pauseOrResume(); link() }
   // One finger or the mouse drags the map, two fingers pinch it, and a press that stays put picks.
   const fingers = new Map()
   // With a tool in hand that is the same, but for a road: a drag that starts on a street draws one.
@@ -635,6 +640,11 @@ function listen() {
 
   $("problem").onclose = () => link()
   $("return").onclick = () => $("problem").close()
+  $("replay-valid").onclick = () => {
+    // The address bar still holds the broken link. Only the town knows which changes worked.
+    $("problem").close()
+    open(currentLink())
+  }
   $("stop").onclick = () => {
     if (!ahead) return
     if (ahead.plan.length) {
@@ -690,7 +700,11 @@ function listen() {
   $("plan-shut").addEventListener("click", () => { tools.take("look"); map.focus({ preventScroll: true }) })
   $("mark-home").addEventListener("click", () => pick("building", city.people[picked.number * P.size + P.home]))
   $("mark-goal").addEventListener("click", () => pick("building", city.people[picked.number * P.size + P.place]))
-  for (const b of document.querySelectorAll("[data-speed]")) b.addEventListener("click", () => { setSpeed(Number(b.dataset.speed)); link() })
+  for (const b of document.querySelectorAll("[data-speed]")) b.addEventListener("click", () => {
+    if (b.dataset.speed === "0") pauseOrResume()
+    else setSpeed(Number(b.dataset.speed))
+    link()
+  })
   // After a click with the mouse the keyboard goes back to the map, so that Space pauses instead of pressing the button again.
   for (const id of ["controls", "tools", "plan", "folded", "landed", "news"]) $(id).addEventListener("click", e => {
     const button = e.target.closest("button")
@@ -732,7 +746,7 @@ function listen() {
     if (e.key === " ") {
       if (e.target.matches("button, summary")) return
       e.preventDefault()
-      setSpeed(speed ? 0 : before)
+      pauseOrResume()
     } else if ("123".includes(e.key)) setSpeed([1, 4, 16][Number(e.key) - 1])
     else if (e.key === "+" || e.key === "=") camera.zoom(1.5)
     else if (e.key === "-") camera.zoom(1 / 1.5)
@@ -752,6 +766,9 @@ function listen() {
     else if (step[e.key] && !e.target.closest("#panel, #news")) { e.preventDefault(); camera.pan(step[e.key][0] * 130, step[e.key][1] * 130, true) }
   })
   addEventListener("resize", () => { sharpness.restart(); layout(true) })
+  // Choosing a tool, wrapping its instructions or opening the counts can change the room left for the map.
+  const panels = new ResizeObserver(() => layout())
+  for (const node of [document.querySelector("header"), $("tools"), $("plan"), $("controls")]) panels.observe(node)
   addEventListener("hashchange", () => open())
 }
 

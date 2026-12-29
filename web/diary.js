@@ -17,7 +17,12 @@ export function recall({ memories: m }, i, since = 0) {
 }
 // Where person `i` lived at `tick`, as far as they remember moving since.
 export function homeThen(city, i, tick) {
-  return recall(city, i, tick + 1).find(({ what }) => what === MEMORY.moved)?.other ?? city.people[i * P.size + P.home]
+  const moves = recall(city, i, tick + 1).filter(({ what }) => what === MEMORY.moved)
+  if (!moves.length) return city.people[i * P.size + P.home]
+  // Same-tick moves are sorted by building number. Only the original home wasn't a destination.
+  const first = moves.filter(move => move.tick === moves[0].tick)
+  const starts = first.filter(move => !first.some(other => other.place === move.other))
+  return starts.length === 1 ? starts[0].other : null
 }
 
 // Why nobody could use street `s` at `tick`: "closed" or "under water", or nothing when that can't be told any more.
@@ -78,7 +83,9 @@ export function diary(city, words, i) {
       : choose(m, tell`Changed from ${at(m.other)} to ${at(m.place)}.`, tell`Left ${at(m.other)} for ${at(m.place)}.`),
     [W.idle]: m => school(m) ? tell`${at(m.place)} was cleared away, and there is no other school.` : choose(m, tell`Lost work when ${at(m.place)} was cleared away.`, tell`${at(m.place)} was cleared away, and the work there went with it.`),
     [W.turnedOut](m) {
-      const same = one => one.tick === m.tick, moved = take(m, W.moved, 0, same), next = take(m, W.duty, 0, same), idle = take(m, W.idle, 0, same)
+      // Several buildings can be cleared at the same tick. Only join memories about this one.
+      const fromHere = one => one.other === m.place
+      const moved = take(m, W.moved, 0, fromHere), next = take(m, W.duty, 0, fromHere), idle = take(m, W.idle, 0, one => one.place === m.place)
       const was = choose(m, tell`Was ${near(m.place)} when it was cleared away.`, tell`Had to leave ${at(m.place)}, as it was cleared away.`, tell`Was still inside when ${at(m.place)} was cleared away.`)
       return tell`${was}${moved ? tell` Lives at ${at(moved.place)} now.` : ""}${next ? tell` ${duty(next)}` : ""}${idle ? school(idle) ? " There is no other school." : " There is no other work for now." : ""}`
     },
